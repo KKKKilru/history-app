@@ -406,7 +406,24 @@ def _email_service_configured() -> bool:
     return _aliyun_dm_configured() or _smtp_configured()
 
 def _auth_dev_code_enabled() -> bool:
-    return AUTH_EMAIL_DEV_MODE or (not _email_service_configured() and not _is_postgres())
+    # SECURITY: when enabled, the real 6-digit login code is returned in the HTTP
+    # response body (see request_email_code). That must ONLY happen on an explicit
+    # operator opt-in. The previous logic auto-enabled this whenever email service
+    # AND Postgres were both unconfigured — exactly the "optional config skipped"
+    # state of a bare public deploy — which silently turned into an auth bypass:
+    # anyone could request a code for any email, read it from the response, and log
+    # in as that user. Now it is gated solely on the explicit AUTH_EMAIL_DEV_MODE
+    # flag, so it is secure by default. For local login testing set
+    # AUTH_EMAIL_DEV_MODE=true in your .env.
+    return AUTH_EMAIL_DEV_MODE
+
+# Defense-in-depth: make an accidental dev-mode-in-production state loud in the logs.
+if AUTH_EMAIL_DEV_MODE:
+    _looks_like_server = bool(os.environ.get("RENDER") or os.environ.get("DATABASE_URL", "").strip())
+    print(
+        "⚠️  AUTH_EMAIL_DEV_MODE 已开启：登录验证码会直接出现在接口返回里，仅供本地调试。"
+        + ("【危险】检测到疑似线上环境（RENDER/DATABASE_URL），上线前请务必关闭此开关！" if _looks_like_server else "")
+    )
 
 def _send_login_code_with_aliyun(email: str, code: str):
     if not (AliyunDmClient and aliyun_dm_models and aliyun_openapi_models):
