@@ -1,0 +1,56 @@
+# 时空印证系统 —— 本地一键启动栈
+#
+#   docker compose up                 # 启动 web + db（开发热重载）
+#   docker compose --profile bot up   # 额外启动挂机 bot（默认不开）
+#
+# 访问： http://localhost:8002
+# 首次使用：把 env.docker.example 复制成 .env 并填入真实 API Key。
+
+services:
+  # ---- 后端 + 前端（FastAPI 自带 static 静态文件）----
+  web:
+    build: .
+    env_file: .env
+    environment:
+      # 强制指向同栈的 Postgres：既持久化，又避免退回会丢数据的 SQLite
+      DATABASE_URL: postgresql://app:app@db:5432/history
+    ports:
+      - "8002:8000"        # 宿主机 8002 → 容器 8000（沿用你习惯的端口）
+    volumes:
+      - .:/app             # 挂载源码：改代码即生效（配合下面的 --reload）
+    depends_on:
+      db:
+        condition: service_healthy   # 等数据库就绪再启动
+    command: uvicorn api:app --host 0.0.0.0 --port 8000 --reload
+    restart: unless-stopped
+
+  # ---- PostgreSQL（持久化统计 + 用户/登录数据）----
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: history
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # 命名卷：重启/重建容器数据不丢
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d history"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ---- 可选：挂机引擎（默认不启动，用 --profile bot 才拉起）----
+  # 注意：bot 走的是另一套外部端点(world3 router)，需要单独的 ROUTERLINK_API_KEY；
+  # 其产物 chat_records.json 当前只被旧版 Streamlit 使用，新网站不读取。
+  bot:
+    build: .
+    profiles: ["bot"]
+    env_file: .env
+    volumes:
+      - .:/app             # 让 bot 把 chat_records.json 写回宿主机
+    command: python bot.py
+    restart: "no"
+
+volumes:
+  pgdata:
