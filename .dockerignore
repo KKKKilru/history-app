@@ -1,0 +1,27 @@
+# 版本控制 / 编辑器
+.git
+.gitignore
+.claude
+.devcontainer
+.DS_Store
+
+# Python 缓存与虚拟环境
+__pycache__
+*.pyc
+*.pyo
+venv
+.venv
+
+# 本地数据（容器里用 Postgres，不需要这些本地落盘文件）
+analytics_data
+auth_data
+chat_data
+chat_records.json
+
+# 密钥与本地配置（绝不进镜像）
+.env
+.env.local
+
+# 前端无关
+node_modules
+*.log
