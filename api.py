@@ -2767,9 +2767,9 @@ class ChatRequest(BaseModel):
         }
 
     def validate_inputs(self):
-        if self.event_name not in EVENTS_DB:
+        if self.event_name not in content_store.list_events():
             raise ValueError("未知事件")
-        event_characters = EVENTS_DB[self.event_name].get("characters", [])
+        event_characters = content_store.list_events()[self.event_name].get("characters", [])
         if self.character not in event_characters:
             raise ValueError("未知角色")
         if len(self.message) > 500:
@@ -2802,7 +2802,7 @@ async def ai_chat(request: ChatRequest, x_wx_openid: Optional[str] = Header(None
         _safe_record_analytics("chat", player_id, request.event_name, request.character, request.answer_mode or "")
         _safe_record_chat_question(request, player_id)
         
-        event_data = EVENTS_DB[request.event_name]
+        event_data = content_store.list_events()[request.event_name]
         raw_notes = event_data.get('ai_notes', '')
         char_note = ""
         for line in raw_notes.split('\n'):
@@ -2933,7 +2933,7 @@ async def ai_chat_stream(request: ChatRequest, x_client_id: Optional[str] = Head
     _safe_record_analytics("chat", player_id, request.event_name, request.character, request.answer_mode or "")
     _safe_record_chat_question(request, player_id)
 
-    event_data = EVENTS_DB[request.event_name]
+    event_data = content_store.list_events()[request.event_name]
     raw_notes = event_data.get('ai_notes', '')
     char_note = ""
     for line in raw_notes.split('\n'):
@@ -3028,14 +3028,14 @@ async def ai_chat_stream(request: ChatRequest, x_client_id: Optional[str] = Head
 async def get_event_details(name: str):
     print(f"前端请求调阅卷宗: {name}")
     # 精确匹配优先
-    if name in EVENTS_DB:
+    if name in content_store.list_events():
         return {
             "success": True,
             "full_name": name,
-            "data": EVENTS_DB[name]
+            "data": content_store.list_events()[name]
         }
     # 模糊匹配：前端可能只传了"赤壁之战"，我们要找到"三国·赤壁之战"
-    for full_name, data in EVENTS_DB.items():
+    for full_name, data in content_store.list_events().items():
         if name in full_name or full_name in name:
             return {
                 "success": True,
@@ -3058,7 +3058,7 @@ async def get_events_list():
         "唐朝", "五代", "宋朝", "元朝", "明朝", "清朝",
     ]
     dynasty_rank = {name: index for index, name in enumerate(dynasty_order)}
-    for summary in EVENTS_DB.values():
+    for summary in content_store.list_events().values():
         if not isinstance(summary, dict) or summary.get("summary_type") != "dynasty_skeleton":
             continue
         for index, node in enumerate(summary.get("skeleton_nodes") or []):
@@ -3066,7 +3066,7 @@ async def get_events_list():
             if event_name:
                 dynasty_nav_order[event_name] = index
     
-    for full_name, data in EVENTS_DB.items():
+    for full_name, data in content_store.list_events().items():
         parts = full_name.split('·')
         dynasty = parts[0] if len(parts) > 1 else '未知'
         
@@ -3158,7 +3158,7 @@ USER_ID_PATTERN = re.compile(r'^[a-zA-Z0-9\-_]+$')
 def _safe_chat_path(user_id: str, event_name: str) -> Path:
     if not USER_ID_PATTERN.match(user_id):
         raise ValueError("非法用户ID")
-    if event_name not in EVENTS_DB:
+    if event_name not in content_store.list_events():
         raise ValueError("未知事件")
     user_dir = CHAT_DATA_DIR / user_id
     event_file = (user_dir / f"{event_name}.json").resolve()
@@ -3178,7 +3178,7 @@ class ChatHistoryRequest(BaseModel):
     messages: List[Dict]
 
     def validate_inputs(self):
-        if self.event_name not in EVENTS_DB:
+        if self.event_name not in content_store.list_events():
             raise ValueError("未知事件")
         if len(self.messages) > 100:
             raise ValueError("聊天记录过多，请清理后重试")

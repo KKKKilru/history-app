@@ -346,7 +346,7 @@ git commit -m "refactor: load content via content_store, warm at startup"
 
 ---
 
-### Task 4：迁移 EVENTS_DB 调用点（11 处）
+### Task 4：迁移 EVENTS_DB 调用点（11 处）✅
 
 **Files:**
 - Modify: `api.py`（行号以删除迁移块后为准，用符号定位）
