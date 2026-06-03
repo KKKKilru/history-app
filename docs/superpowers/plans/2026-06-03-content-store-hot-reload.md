@@ -114,7 +114,7 @@ git commit -m "test: bootstrap pytest infra + content golden baseline"
 
 ---
 
-### Task 2：创建 content_store 模块（加载 + 缓存 + 访问层）
+### Task 2：创建 content_store 模块（加载 + 缓存 + 访问层）✅
 
 **Files:**
 - Create: `content_store.py`
