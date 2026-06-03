@@ -49,3 +49,23 @@ def test_reference_integrity_rejects_dangling_skeleton_node():
                        "nav_type": "main", "nav_title": "x"}}
     with pytest.raises(ValueError):
         content_store.validate_references(events)
+
+
+def test_validate_scenes_accepts_real_files():
+    import content_store
+    content_store.validate_scenes(content_store._load_intrigue_scenes())  # 真实场景应通过
+
+
+def test_validate_scenes_rejects_bad_scene():
+    import content_store, pytest
+    bad = [{"scene_id": "x"}]  # 缺一堆必填字段
+    with pytest.raises((ValueError, RuntimeError)):
+        content_store.validate_scenes(bad)
+
+
+def test_build_validates_scenes(monkeypatch):
+    import content_store, pytest
+    good_events = content_store.load_events()
+    monkeypatch.setattr(content_store, "_build_raw", lambda: (good_events, [{"scene_id": "x"}]))
+    with pytest.raises((ValueError, RuntimeError)):
+        content_store._build()

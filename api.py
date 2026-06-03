@@ -1421,7 +1421,7 @@ async def _generate_initial_adviser_debate(scene: Dict, payload: Dict) -> List[D
     return fallback
 
 def _travel_default_payload() -> Dict:
-    return _build_intrigue_payload(content_store.get_scene(content_store.DEFAULT_INTRIGUE_SCENE_ID), "default")
+    return _build_intrigue_payload(content_store.get_scene(content_store.DEFAULT_INTRIGUE_SCENE_ID) or _pick_intrigue_scene(""), "default")
 
 def _travel_system_prompt() -> str:
     return """你是一个严谨的中国历史“入局”玩法导演。
