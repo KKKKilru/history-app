@@ -671,7 +671,7 @@ def _require_admin_key(key: Optional[str], x_admin_key: Optional[str]):
     provided = (x_admin_key or key or "").strip()
     if not expected:
         raise HTTPException(status_code=503, detail="管理员统计密码未配置")
-    if provided != expected:
+    if not secrets.compare_digest(str(provided or ""), str(expected)):
         raise HTTPException(status_code=403, detail="无权查看统计后台")
 
 def _analytics_count(cur, action: str) -> int:

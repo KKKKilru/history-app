@@ -757,7 +757,7 @@ git commit -m "feat: enforce validation in _build (warm + reload fail-closed)"
 
 ## Phase 3：reload 端点 + 鉴权加固
 
-### Task 1：就地加固 _require_admin_key（修 CR P1）
+### Task 1：就地加固 _require_admin_key（修 CR P1）✅
 
 **Files:**
 - Modify: `api.py`（`_require_admin_key`，原 ~664-671）
