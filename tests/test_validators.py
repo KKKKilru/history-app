@@ -24,3 +24,28 @@ def test_validate_events_rejects_non_list_characters():
     events = {"坏事件": {"title": "x", "story": "y", "characters": "应该是list"}}
     with pytest.raises(ValueError):
         content_store.validate_events(events)
+
+
+def test_reference_integrity_passes_when_targets_exist():
+    events = {
+        "A": {"title": "t", "story": "s", "characters": [], "next_event": "B"},
+        "B": {"title": "t", "story": "s", "characters": []},
+        "骨架": {"summary_type": "dynasty_skeleton",
+                 "skeleton_nodes": [{"event": "A"}, {"event": "B"}],
+                 "nav_type": "main", "nav_title": "x"},
+    }
+    content_store.validate_references(events)
+
+
+def test_reference_integrity_rejects_dangling_next_event():
+    events = {"A": {"title": "t", "story": "s", "characters": [], "next_event": "幽灵"}}
+    with pytest.raises(ValueError):
+        content_store.validate_references(events)
+
+
+def test_reference_integrity_rejects_dangling_skeleton_node():
+    events = {"骨架": {"summary_type": "dynasty_skeleton",
+                       "skeleton_nodes": [{"event": "不存在"}],
+                       "nav_type": "main", "nav_title": "x"}}
+    with pytest.raises(ValueError):
+        content_store.validate_references(events)

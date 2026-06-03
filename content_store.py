@@ -66,6 +66,22 @@ def validate_events(events: Dict) -> None:
             raise ValueError(f"事件 {name} 的 characters 必须是 list")
 
 
+def validate_references(events: Dict) -> None:
+    """校验跨引用完整性：next_event 与 skeleton_nodes[].event 必须指向存在的事件键。失败抛 ValueError。"""
+    keys = set(events.keys())
+    for name, data in events.items():
+        if not isinstance(data, dict):
+            continue
+        nxt = data.get("next_event")
+        if nxt and nxt not in keys:
+            raise ValueError(f"事件 {name} 的 next_event 指向不存在的 {nxt}")
+        if data.get("summary_type") == "dynasty_skeleton":
+            for node in data.get("skeleton_nodes") or []:
+                target = node.get("event")
+                if target and target not in keys:
+                    raise ValueError(f"骨架 {name} 引用不存在的事件 {target}")
+
+
 def _build():
     """读文件并构建内容结构。Phase 2 会在此加入校验。"""
     events = load_events()

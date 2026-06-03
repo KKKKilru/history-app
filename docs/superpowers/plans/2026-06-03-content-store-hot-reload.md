@@ -614,7 +614,7 @@ git commit -m "feat: schema-aware events validator (events + dynasty_skeleton)"
 
 ---
 
-### Task 2：引用完整性校验（修 CR-M3）
+### Task 2：引用完整性校验（修 CR-M3）✅
 
 **Files:**
 - Modify: `content_store.py`
