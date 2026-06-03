@@ -386,7 +386,7 @@ git commit -m "refactor: route EVENTS_DB access through content_store.list_event
 
 ---
 
-### Task 5：迁移 INTRIGUE_SCENES 调用点 + 默认场景去位置化
+### Task 5：迁移 INTRIGUE_SCENES 调用点 + 默认场景去位置化 ✅
 
 **Files:**
 - Modify: `api.py`（`_pick_intrigue_scene`、`_decision_maker_name`、`_travel_default_payload`、time_travel 路由两处）

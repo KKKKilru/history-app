@@ -1201,10 +1201,11 @@ def _extract_json_object(raw_text: str) -> Dict:
 
 def _pick_intrigue_scene(seed_text: str = "") -> Dict:
     seed = int(hashlib.sha256((seed_text or str(time.time())).encode("utf-8")).hexdigest()[:8], 16)
-    return INTRIGUE_SCENES[seed % len(INTRIGUE_SCENES)]
+    scenes = content_store.list_scenes()
+    return scenes[seed % len(scenes)]
 
 def _decision_maker_name(scene: Dict) -> str:
-    return str(scene.get("decision_maker") or INTRIGUE_DECISION_MAKERS.get(scene.get("scene_id", ""), ""))
+    return str(scene.get("decision_maker") or content_store.INTRIGUE_DECISION_MAKERS.get(scene.get("scene_id", ""), ""))
 
 def _role_by_name(scene: Dict, name: str) -> Dict:
     return next((role for role in scene.get("roles", []) if role.get("name") == name), {})
@@ -1403,7 +1404,7 @@ async def _generate_initial_adviser_debate(scene: Dict, payload: Dict) -> List[D
     return fallback
 
 def _travel_default_payload() -> Dict:
-    return _build_intrigue_payload(INTRIGUE_SCENES[1], "default")
+    return _build_intrigue_payload(content_store.get_scene(content_store.DEFAULT_INTRIGUE_SCENE_ID), "default")
 
 def _travel_system_prompt() -> str:
     return """你是一个严谨的中国历史“入局”玩法导演。
@@ -2233,7 +2234,7 @@ async def time_travel_start(req: TimeTravelStartRequest, x_client_id: Optional[s
     if not check_rate_limit(player_id):
         raise HTTPException(status_code=429, detail="触发太快了，请稍等一下。")
     seed = req.seed or f"{player_id}-{time.time()}"
-    scene = next((item for item in INTRIGUE_SCENES if item.get("scene_id") == req.scene_id), None) or _pick_intrigue_scene(seed)
+    scene = content_store.get_scene(req.scene_id) or _pick_intrigue_scene(seed)
     payload = _build_intrigue_payload(scene, seed)
     if payload.get("classroom_mode"):
         payload["dialogue"] = _build_initial_adviser_debate(scene, payload.get("user_role", {}))
@@ -2258,7 +2259,7 @@ async def time_travel_scenes():
             "year": scene.get("year", ""),
             "location": scene.get("location", ""),
         }
-        for scene in INTRIGUE_SCENES
+        for scene in content_store.list_scenes()
     ]
     return {"success": True, "scenes": scenes}
 
