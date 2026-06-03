@@ -82,10 +82,16 @@ def validate_references(events: Dict) -> None:
                     raise ValueError(f"骨架 {name} 引用不存在的事件 {target}")
 
 
+def _build_raw():
+    """只读文件，不校验（供测试注入）。"""
+    return load_events(), _load_intrigue_scenes()
+
+
 def _build():
-    """读文件并构建内容结构。Phase 2 会在此加入校验。"""
-    events = load_events()
-    scenes = _load_intrigue_scenes()
+    """读文件 + 校验。任何校验失败抛 ValueError，调用方据此保留旧缓存。"""
+    events, scenes = _build_raw()
+    validate_events(events)
+    validate_references(events)
     return events, scenes
 
 

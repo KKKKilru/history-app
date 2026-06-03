@@ -37,3 +37,18 @@ def test_reload_atomic_rebind_keeps_old_on_failure(monkeypatch):
     except RuntimeError:
         pass
     assert content_store.list_events() is before  # 仍是旧对象，未被替换
+
+
+def test_real_files_pass_validation():
+    # 真实仓库内容应当通过新校验（若失败说明现网内容有悬空引用，需先修内容）
+    content_store.warm()  # _build 内已含校验，不抛即通过
+
+
+def test_reload_with_invalid_events_keeps_old_cache(monkeypatch):
+    content_store.warm()
+    before = content_store.list_events()
+    bad = ({"坏": {"title": "x"}}, content_store._load_intrigue_scenes())
+    monkeypatch.setattr(content_store, "_build_raw", lambda: bad)
+    with __import__("pytest").raises(ValueError):
+        content_store.reload()
+    assert content_store.list_events() is before

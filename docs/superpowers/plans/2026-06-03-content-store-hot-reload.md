@@ -690,7 +690,7 @@ git commit -m "feat: reference-integrity validator (next_event + skeleton nodes)
 
 ---
 
-### Task 3：把校验接入 _build（warm/reload 都校验，失败保留旧缓存）
+### Task 3：把校验接入 _build（warm/reload 都校验，失败保留旧缓存）✅
 
 **Files:**
 - Modify: `content_store.py`
