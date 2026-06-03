@@ -904,7 +904,7 @@ git commit -m "feat: POST /admin/content/reload (single-flight + threadpool + ad
 
 ---
 
-### Task 3（可选 / YAGNI）：后台只读内容查看器
+### Task 3（可选 / YAGNI）：后台只读内容查看器 ⏭️ 已跳过（用户未要求；reload 端点已满足热更新核心需求）
 
 > 仅当用户明确需要"在网页上看内容清单 + 一键重载按钮"时实施；否则跳过——reload 端点本身已满足热更新核心需求。
 
