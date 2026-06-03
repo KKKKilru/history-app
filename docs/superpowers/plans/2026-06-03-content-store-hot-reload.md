@@ -460,7 +460,7 @@ git commit -m "refactor: route scene access through content_store; de-positional
 
 ---
 
-### Task 6：端点快照测试（迁移前后等价 + 默认/选取器稳定）
+### Task 6：端点快照测试（迁移前后等价 + 默认/选取器稳定）✅
 
 **Files:**
 - Create: `tests/test_endpoints_snapshot.py`
