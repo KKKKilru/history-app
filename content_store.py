@@ -44,6 +44,28 @@ def _load_intrigue_scenes() -> List[Dict]:
     return scenes
 
 
+def validate_events(events: Dict) -> None:
+    """校验事件库：真事件需 title/story/characters(list)；dynasty_skeleton 行另校验。失败抛 ValueError。"""
+    if not isinstance(events, dict) or not events:
+        raise ValueError("events 必须是非空 dict")
+    for name, data in events.items():
+        if not isinstance(data, dict):
+            raise ValueError(f"事件 {name} 不是对象")
+        if data.get("summary_type") == "dynasty_skeleton":
+            nodes = data.get("skeleton_nodes")
+            if not isinstance(nodes, list):
+                raise ValueError(f"骨架 {name} 的 skeleton_nodes 必须是 list")
+            for i, node in enumerate(nodes):
+                if not isinstance(node, dict) or not node.get("event"):
+                    raise ValueError(f"骨架 {name} 第 {i} 个节点缺少 event")
+            continue
+        for field in ("title", "story", "characters"):
+            if field not in data:
+                raise ValueError(f"事件 {name} 缺少字段 {field}")
+        if not isinstance(data.get("characters"), list):
+            raise ValueError(f"事件 {name} 的 characters 必须是 list")
+
+
 def _build():
     """读文件并构建内容结构。Phase 2 会在此加入校验。"""
     events = load_events()

@@ -529,7 +529,7 @@ git commit -m "test: endpoint snapshots + default/picker stability"
 
 ## Phase 2：校验器（schema-aware + 引用完整性，接入 _build）
 
-### Task 1：events schema-aware 校验（修 CR-M4）
+### Task 1：events schema-aware 校验（修 CR-M4）✅
 
 **Files:**
 - Modify: `content_store.py`
