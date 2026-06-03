@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Header, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -33,11 +34,16 @@ except Exception:
 
 load_dotenv()
 
-from load_data import EVENTS_DB 
+import content_store
 
 app = FastAPI()
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+@app.on_event("startup")
+def _warm_content_cache():
+    content_store.warm()
 
 @app.get("/")
 async def serve_frontend():
@@ -666,7 +672,7 @@ def _require_admin_key(key: Optional[str], x_admin_key: Optional[str]):
     provided = (x_admin_key or key or "").strip()
     if not expected:
         raise HTTPException(status_code=503, detail="管理员统计密码未配置")
-    if provided != expected:
+    if not secrets.compare_digest(str(provided or ""), str(expected)):
         raise HTTPException(status_code=403, detail="无权查看统计后台")
 
 def _analytics_count(cur, action: str) -> int:
@@ -954,6 +960,22 @@ async def admin_analytics(key: Optional[str] = None, x_admin_key: Optional[str] 
         _log_analytics_failure("admin_payload", exc)
         raise HTTPException(status_code=503, detail="统计数据库暂时不可用，请检查 analytics_data 或数据库配置")
 
+# 内容热重载：single-flight（asyncio.Lock）+ 线程池执行同步 reload + 限速（并发拒绝）
+_content_reload_lock = asyncio.Lock()
+
+
+@app.post("/admin/content/reload")
+async def admin_content_reload(x_admin_key: Optional[str] = Header(None, alias="X-ADMIN-KEY")):
+    _require_admin_key(None, x_admin_key)  # 仅接受 Header，不接受 query 参数
+    if _content_reload_lock.locked():
+        raise HTTPException(status_code=409, detail="内容正在重载，请稍候")
+    async with _content_reload_lock:
+        try:
+            await run_in_threadpool(content_store.reload)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"内容重载失败：{exc}")
+    return {"success": True, "message": "内容已重载"}
+
 def check_rate_limit(player_id: str) -> bool:
     now = time.time()
     window_start = now - RATE_LIMIT_WINDOW
@@ -1194,179 +1216,13 @@ def _extract_json_object(raw_text: str) -> Dict:
         clean = brace_match.group(0)
     return json.loads(clean)
 
-INTRIGUE_SCENES_PATH = Path(__file__).with_name("data") / "intrigue_scenes.json"
-
-
-def _load_intrigue_scenes() -> List[Dict]:
-    paths = [INTRIGUE_SCENES_PATH]
-    paths.extend(sorted(INTRIGUE_SCENES_PATH.parent.glob("intrigue_scenes_*.json")))
-    scenes: List[Dict] = []
-    missing_base = False
-    for path in paths:
-        if not path.exists():
-            if path == INTRIGUE_SCENES_PATH:
-                missing_base = True
-            continue
-        try:
-            with path.open("r", encoding="utf-8") as file:
-                data = json.load(file)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(f"Invalid intrigue scene JSON in {path}: {exc}") from exc
-        if not isinstance(data, list):
-            raise RuntimeError(f"Intrigue scene file must contain a list: {path}")
-        scenes.extend(data)
-    if missing_base:
-        raise RuntimeError(f"Intrigue scene file not found: {INTRIGUE_SCENES_PATH}")
-    if not scenes:
-        raise RuntimeError("No intrigue scenes loaded")
-    return scenes
-
-
-INTRIGUE_SCENES = _load_intrigue_scenes()
-
-INTRIGUE_DECISION_MAKERS = {
-    "qin_shaqiu_edict": "扶苏",
-    "han_baideng_court": "刘邦",
-    "han_tui_en_ling": "汉武帝",
-}
-
-INTRIGUE_REQUIRED_TEXT_FIELDS = (
-    "scene_id", "title", "era", "year", "location", "brief", "public_state",
-    "hidden_truth", "stakes", "npc_context", "orthodox_history"
-)
-INTRIGUE_ROLE_FIELDS = ("name", "identity", "power", "goal")
-INTRIGUE_BRANCH_FIELDS = ("key", "label", "keywords", "plan", "impact")
-
-def _validate_intrigue_scenes(scenes: List[Dict]) -> bool:
-    errors: List[str] = []
-    seen_scene_ids = set()
-    for index, scene in enumerate(scenes):
-        if not isinstance(scene, dict):
-            errors.append(f"第 {index + 1} 个事件不是对象")
-            continue
-
-        scene_id = str(scene.get("scene_id") or f"index_{index}")
-        label = f"{scene_id} / {scene.get('title') or '未命名'}"
-        if scene_id in seen_scene_ids:
-            errors.append(f"{label}: scene_id 重复")
-        seen_scene_ids.add(scene_id)
-
-        for field in INTRIGUE_REQUIRED_TEXT_FIELDS:
-            if not isinstance(scene.get(field), str) or not scene.get(field, "").strip():
-                errors.append(f"{label}: 缺少文本字段 {field}")
-
-        roles = scene.get("roles")
-        if not isinstance(roles, list) or len(roles) < 3:
-            errors.append(f"{label}: roles 至少需要 3 个角色")
-            roles = []
-
-        role_names = []
-        for role_index, role in enumerate(roles):
-            if not isinstance(role, dict):
-                errors.append(f"{label}: roles[{role_index}] 不是对象")
-                continue
-            for field in INTRIGUE_ROLE_FIELDS:
-                if not isinstance(role.get(field), str) or not role.get(field, "").strip():
-                    errors.append(f"{label}: roles[{role_index}] 缺少 {field}")
-            if role.get("name"):
-                role_names.append(str(role.get("name")))
-
-        decision_maker = str(scene.get("decision_maker") or INTRIGUE_DECISION_MAKERS.get(scene_id) or "")
-        if not decision_maker:
-            errors.append(f"{label}: 未配置玩家决策者")
-        elif decision_maker not in role_names:
-            errors.append(f"{label}: 玩家决策者 {decision_maker} 不在 roles 中")
-
-        openings = scene.get("openings")
-        if not isinstance(openings, list) or len(openings) < 2:
-            errors.append(f"{label}: openings 至少需要 2 条开场发言")
-            openings = []
-        for opening_index, opening in enumerate(openings):
-            if not isinstance(opening, dict):
-                errors.append(f"{label}: openings[{opening_index}] 不是对象")
-                continue
-            speaker = str(opening.get("speaker") or "")
-            text = str(opening.get("text") or "")
-            if not speaker or not text.strip():
-                errors.append(f"{label}: openings[{opening_index}] 缺少 speaker 或 text")
-            if speaker and speaker not in role_names:
-                errors.append(f"{label}: openings[{opening_index}] 说话人 {speaker} 不在 roles 中")
-            if decision_maker and speaker == decision_maker:
-                errors.append(f"{label}: openings[{opening_index}] 不能由玩家决策者预先发言")
-
-        branch_axes = scene.get("branch_axes")
-        if not isinstance(branch_axes, list) or not branch_axes:
-            errors.append(f"{label}: branch_axes 至少需要 1 个分支轴")
-            branch_axes = []
-        branch_keys = set()
-        for branch_index, axis in enumerate(branch_axes):
-            if not isinstance(axis, dict):
-                errors.append(f"{label}: branch_axes[{branch_index}] 不是对象")
-                continue
-            for field in INTRIGUE_BRANCH_FIELDS:
-                value = axis.get(field)
-                if field == "keywords":
-                    if not isinstance(value, list) or not any(str(item).strip() for item in value):
-                        errors.append(f"{label}: branch_axes[{branch_index}] 缺少 keywords")
-                elif not isinstance(value, str) or not value.strip():
-                    errors.append(f"{label}: branch_axes[{branch_index}] 缺少 {field}")
-            key = str(axis.get("key") or "")
-            if key:
-                if key in branch_keys:
-                    errors.append(f"{label}: branch key 重复：{key}")
-                branch_keys.add(key)
-
-        forbidden_patterns = scene.get("forbidden_patterns")
-        if not isinstance(forbidden_patterns, list) or not forbidden_patterns:
-            errors.append(f"{label}: forbidden_patterns 至少需要 1 条")
-            forbidden_patterns = []
-        compiled_patterns = []
-        for pattern_index, pattern in enumerate(forbidden_patterns):
-            pattern_text = str(pattern or "").strip()
-            if not pattern_text:
-                errors.append(f"{label}: forbidden_patterns[{pattern_index}] 为空")
-                continue
-            try:
-                compiled_patterns.append((pattern_text, re.compile(pattern_text)))
-            except re.error as exc:
-                errors.append(f"{label}: forbidden_patterns[{pattern_index}] 正则无效：{exc}")
-
-        if not isinstance(scene.get("forbidden_knowledge"), list) or not scene.get("forbidden_knowledge"):
-            errors.append(f"{label}: forbidden_knowledge 至少需要 1 条")
-
-        public_texts = {
-            "brief": str(scene.get("brief") or ""),
-            "public_state": str(scene.get("public_state") or ""),
-        }
-        for opening_index, opening in enumerate(openings):
-            if isinstance(opening, dict):
-                public_texts[f"openings[{opening_index}].text"] = str(opening.get("text") or "")
-        for pattern_text, compiled in compiled_patterns:
-            for field, text in public_texts.items():
-                if text and compiled.search(text):
-                    errors.append(f"{label}: 公开字段 {field} 命中禁忌知识正则 {pattern_text}")
-
-        if str(scene.get("proposal_stage") or "") == "未颁布":
-            all_patterns = "\n".join(str(item) for item in forbidden_patterns)
-            for phrase in ("收回成命", "前功尽弃", "成命"):
-                if phrase not in all_patterns:
-                    errors.append(f"{label}: 未颁布事件需要禁止“{phrase}”一类措辞")
-            npc_context = str(scene.get("npc_context") or "")
-            if "尚未" not in npc_context and "未颁布" not in npc_context:
-                errors.append(f"{label}: 未颁布事件的 npc_context 需要明确说明尚未颁布")
-
-    if errors:
-        raise RuntimeError("入局事件卡校验失败：\n- " + "\n- ".join(errors))
-    return True
-
-INTRIGUE_SCENES_VALID = _validate_intrigue_scenes(INTRIGUE_SCENES)
-
 def _pick_intrigue_scene(seed_text: str = "") -> Dict:
     seed = int(hashlib.sha256((seed_text or str(time.time())).encode("utf-8")).hexdigest()[:8], 16)
-    return INTRIGUE_SCENES[seed % len(INTRIGUE_SCENES)]
+    scenes = content_store.list_scenes()
+    return scenes[seed % len(scenes)]
 
 def _decision_maker_name(scene: Dict) -> str:
-    return str(scene.get("decision_maker") or INTRIGUE_DECISION_MAKERS.get(scene.get("scene_id", ""), ""))
+    return str(scene.get("decision_maker") or content_store.INTRIGUE_DECISION_MAKERS.get(scene.get("scene_id", ""), ""))
 
 def _role_by_name(scene: Dict, name: str) -> Dict:
     return next((role for role in scene.get("roles", []) if role.get("name") == name), {})
@@ -1565,7 +1421,7 @@ async def _generate_initial_adviser_debate(scene: Dict, payload: Dict) -> List[D
     return fallback
 
 def _travel_default_payload() -> Dict:
-    return _build_intrigue_payload(INTRIGUE_SCENES[1], "default")
+    return _build_intrigue_payload(content_store.get_scene(content_store.DEFAULT_INTRIGUE_SCENE_ID) or _pick_intrigue_scene(""), "default")
 
 def _travel_system_prompt() -> str:
     return """你是一个严谨的中国历史“入局”玩法导演。
@@ -2395,7 +2251,7 @@ async def time_travel_start(req: TimeTravelStartRequest, x_client_id: Optional[s
     if not check_rate_limit(player_id):
         raise HTTPException(status_code=429, detail="触发太快了，请稍等一下。")
     seed = req.seed or f"{player_id}-{time.time()}"
-    scene = next((item for item in INTRIGUE_SCENES if item.get("scene_id") == req.scene_id), None) or _pick_intrigue_scene(seed)
+    scene = content_store.get_scene(req.scene_id) or _pick_intrigue_scene(seed)
     payload = _build_intrigue_payload(scene, seed)
     if payload.get("classroom_mode"):
         payload["dialogue"] = _build_initial_adviser_debate(scene, payload.get("user_role", {}))
@@ -2420,7 +2276,7 @@ async def time_travel_scenes():
             "year": scene.get("year", ""),
             "location": scene.get("location", ""),
         }
-        for scene in INTRIGUE_SCENES
+        for scene in content_store.list_scenes()
     ]
     return {"success": True, "scenes": scenes}
 
@@ -2929,9 +2785,9 @@ class ChatRequest(BaseModel):
         }
 
     def validate_inputs(self):
-        if self.event_name not in EVENTS_DB:
+        if self.event_name not in content_store.list_events():
             raise ValueError("未知事件")
-        event_characters = EVENTS_DB[self.event_name].get("characters", [])
+        event_characters = content_store.list_events()[self.event_name].get("characters", [])
         if self.character not in event_characters:
             raise ValueError("未知角色")
         if len(self.message) > 500:
@@ -2964,7 +2820,7 @@ async def ai_chat(request: ChatRequest, x_wx_openid: Optional[str] = Header(None
         _safe_record_analytics("chat", player_id, request.event_name, request.character, request.answer_mode or "")
         _safe_record_chat_question(request, player_id)
         
-        event_data = EVENTS_DB[request.event_name]
+        event_data = content_store.list_events()[request.event_name]
         raw_notes = event_data.get('ai_notes', '')
         char_note = ""
         for line in raw_notes.split('\n'):
@@ -3095,7 +2951,7 @@ async def ai_chat_stream(request: ChatRequest, x_client_id: Optional[str] = Head
     _safe_record_analytics("chat", player_id, request.event_name, request.character, request.answer_mode or "")
     _safe_record_chat_question(request, player_id)
 
-    event_data = EVENTS_DB[request.event_name]
+    event_data = content_store.list_events()[request.event_name]
     raw_notes = event_data.get('ai_notes', '')
     char_note = ""
     for line in raw_notes.split('\n'):
@@ -3190,14 +3046,14 @@ async def ai_chat_stream(request: ChatRequest, x_client_id: Optional[str] = Head
 async def get_event_details(name: str):
     print(f"前端请求调阅卷宗: {name}")
     # 精确匹配优先
-    if name in EVENTS_DB:
+    if name in content_store.list_events():
         return {
             "success": True,
             "full_name": name,
-            "data": EVENTS_DB[name]
+            "data": content_store.list_events()[name]
         }
     # 模糊匹配：前端可能只传了"赤壁之战"，我们要找到"三国·赤壁之战"
-    for full_name, data in EVENTS_DB.items():
+    for full_name, data in content_store.list_events().items():
         if name in full_name or full_name in name:
             return {
                 "success": True,
@@ -3220,7 +3076,7 @@ async def get_events_list():
         "唐朝", "五代", "宋朝", "元朝", "明朝", "清朝",
     ]
     dynasty_rank = {name: index for index, name in enumerate(dynasty_order)}
-    for summary in EVENTS_DB.values():
+    for summary in content_store.list_events().values():
         if not isinstance(summary, dict) or summary.get("summary_type") != "dynasty_skeleton":
             continue
         for index, node in enumerate(summary.get("skeleton_nodes") or []):
@@ -3228,7 +3084,7 @@ async def get_events_list():
             if event_name:
                 dynasty_nav_order[event_name] = index
     
-    for full_name, data in EVENTS_DB.items():
+    for full_name, data in content_store.list_events().items():
         parts = full_name.split('·')
         dynasty = parts[0] if len(parts) > 1 else '未知'
         
@@ -3320,7 +3176,7 @@ USER_ID_PATTERN = re.compile(r'^[a-zA-Z0-9\-_]+$')
 def _safe_chat_path(user_id: str, event_name: str) -> Path:
     if not USER_ID_PATTERN.match(user_id):
         raise ValueError("非法用户ID")
-    if event_name not in EVENTS_DB:
+    if event_name not in content_store.list_events():
         raise ValueError("未知事件")
     user_dir = CHAT_DATA_DIR / user_id
     event_file = (user_dir / f"{event_name}.json").resolve()
@@ -3340,7 +3196,7 @@ class ChatHistoryRequest(BaseModel):
     messages: List[Dict]
 
     def validate_inputs(self):
-        if self.event_name not in EVENTS_DB:
+        if self.event_name not in content_store.list_events():
             raise ValueError("未知事件")
         if len(self.messages) > 100:
             raise ValueError("聊天记录过多，请清理后重试")

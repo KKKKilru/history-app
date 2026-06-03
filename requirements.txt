@@ -7,3 +7,4 @@ python-dotenv
 openai
 psycopg[binary]
 alibabacloud_dm20151123
+pytest
