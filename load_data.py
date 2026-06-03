@@ -7,6 +7,3 @@ def load_events():
     yaml_path = os.path.join(os.path.dirname(__file__), 'events.yaml')
     with open(yaml_path, 'r', encoding='utf-8') as f:
         return yaml.safe_load(f)
-
-# 全局变量，避免重复加载
-EVENTS_DB = load_events()

@@ -291,7 +291,7 @@ git commit -m "feat: add content_store (file load + cache + sync accessors)"
 
 ---
 
-### Task 3：api.py 接入 content_store + 删除旧全局与 intrigue 块
+### Task 3：api.py 接入 content_store + 删除旧全局与 intrigue 块 ✅
 
 **Files:**
 - Modify: `api.py:36`（import）、`api.py:1197-1362`（删除迁移块）、startup 事件

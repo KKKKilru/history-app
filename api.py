@@ -33,11 +33,16 @@ except Exception:
 
 load_dotenv()
 
-from load_data import EVENTS_DB 
+import content_store
 
 app = FastAPI()
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+@app.on_event("startup")
+def _warm_content_cache():
+    content_store.warm()
 
 @app.get("/")
 async def serve_frontend():
@@ -1193,173 +1198,6 @@ def _extract_json_object(raw_text: str) -> Dict:
     if brace_match:
         clean = brace_match.group(0)
     return json.loads(clean)
-
-INTRIGUE_SCENES_PATH = Path(__file__).with_name("data") / "intrigue_scenes.json"
-
-
-def _load_intrigue_scenes() -> List[Dict]:
-    paths = [INTRIGUE_SCENES_PATH]
-    paths.extend(sorted(INTRIGUE_SCENES_PATH.parent.glob("intrigue_scenes_*.json")))
-    scenes: List[Dict] = []
-    missing_base = False
-    for path in paths:
-        if not path.exists():
-            if path == INTRIGUE_SCENES_PATH:
-                missing_base = True
-            continue
-        try:
-            with path.open("r", encoding="utf-8") as file:
-                data = json.load(file)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(f"Invalid intrigue scene JSON in {path}: {exc}") from exc
-        if not isinstance(data, list):
-            raise RuntimeError(f"Intrigue scene file must contain a list: {path}")
-        scenes.extend(data)
-    if missing_base:
-        raise RuntimeError(f"Intrigue scene file not found: {INTRIGUE_SCENES_PATH}")
-    if not scenes:
-        raise RuntimeError("No intrigue scenes loaded")
-    return scenes
-
-
-INTRIGUE_SCENES = _load_intrigue_scenes()
-
-INTRIGUE_DECISION_MAKERS = {
-    "qin_shaqiu_edict": "扶苏",
-    "han_baideng_court": "刘邦",
-    "han_tui_en_ling": "汉武帝",
-}
-
-INTRIGUE_REQUIRED_TEXT_FIELDS = (
-    "scene_id", "title", "era", "year", "location", "brief", "public_state",
-    "hidden_truth", "stakes", "npc_context", "orthodox_history"
-)
-INTRIGUE_ROLE_FIELDS = ("name", "identity", "power", "goal")
-INTRIGUE_BRANCH_FIELDS = ("key", "label", "keywords", "plan", "impact")
-
-def _validate_intrigue_scenes(scenes: List[Dict]) -> bool:
-    errors: List[str] = []
-    seen_scene_ids = set()
-    for index, scene in enumerate(scenes):
-        if not isinstance(scene, dict):
-            errors.append(f"第 {index + 1} 个事件不是对象")
-            continue
-
-        scene_id = str(scene.get("scene_id") or f"index_{index}")
-        label = f"{scene_id} / {scene.get('title') or '未命名'}"
-        if scene_id in seen_scene_ids:
-            errors.append(f"{label}: scene_id 重复")
-        seen_scene_ids.add(scene_id)
-
-        for field in INTRIGUE_REQUIRED_TEXT_FIELDS:
-            if not isinstance(scene.get(field), str) or not scene.get(field, "").strip():
-                errors.append(f"{label}: 缺少文本字段 {field}")
-
-        roles = scene.get("roles")
-        if not isinstance(roles, list) or len(roles) < 3:
-            errors.append(f"{label}: roles 至少需要 3 个角色")
-            roles = []
-
-        role_names = []
-        for role_index, role in enumerate(roles):
-            if not isinstance(role, dict):
-                errors.append(f"{label}: roles[{role_index}] 不是对象")
-                continue
-            for field in INTRIGUE_ROLE_FIELDS:
-                if not isinstance(role.get(field), str) or not role.get(field, "").strip():
-                    errors.append(f"{label}: roles[{role_index}] 缺少 {field}")
-            if role.get("name"):
-                role_names.append(str(role.get("name")))
-
-        decision_maker = str(scene.get("decision_maker") or INTRIGUE_DECISION_MAKERS.get(scene_id) or "")
-        if not decision_maker:
-            errors.append(f"{label}: 未配置玩家决策者")
-        elif decision_maker not in role_names:
-            errors.append(f"{label}: 玩家决策者 {decision_maker} 不在 roles 中")
-
-        openings = scene.get("openings")
-        if not isinstance(openings, list) or len(openings) < 2:
-            errors.append(f"{label}: openings 至少需要 2 条开场发言")
-            openings = []
-        for opening_index, opening in enumerate(openings):
-            if not isinstance(opening, dict):
-                errors.append(f"{label}: openings[{opening_index}] 不是对象")
-                continue
-            speaker = str(opening.get("speaker") or "")
-            text = str(opening.get("text") or "")
-            if not speaker or not text.strip():
-                errors.append(f"{label}: openings[{opening_index}] 缺少 speaker 或 text")
-            if speaker and speaker not in role_names:
-                errors.append(f"{label}: openings[{opening_index}] 说话人 {speaker} 不在 roles 中")
-            if decision_maker and speaker == decision_maker:
-                errors.append(f"{label}: openings[{opening_index}] 不能由玩家决策者预先发言")
-
-        branch_axes = scene.get("branch_axes")
-        if not isinstance(branch_axes, list) or not branch_axes:
-            errors.append(f"{label}: branch_axes 至少需要 1 个分支轴")
-            branch_axes = []
-        branch_keys = set()
-        for branch_index, axis in enumerate(branch_axes):
-            if not isinstance(axis, dict):
-                errors.append(f"{label}: branch_axes[{branch_index}] 不是对象")
-                continue
-            for field in INTRIGUE_BRANCH_FIELDS:
-                value = axis.get(field)
-                if field == "keywords":
-                    if not isinstance(value, list) or not any(str(item).strip() for item in value):
-                        errors.append(f"{label}: branch_axes[{branch_index}] 缺少 keywords")
-                elif not isinstance(value, str) or not value.strip():
-                    errors.append(f"{label}: branch_axes[{branch_index}] 缺少 {field}")
-            key = str(axis.get("key") or "")
-            if key:
-                if key in branch_keys:
-                    errors.append(f"{label}: branch key 重复：{key}")
-                branch_keys.add(key)
-
-        forbidden_patterns = scene.get("forbidden_patterns")
-        if not isinstance(forbidden_patterns, list) or not forbidden_patterns:
-            errors.append(f"{label}: forbidden_patterns 至少需要 1 条")
-            forbidden_patterns = []
-        compiled_patterns = []
-        for pattern_index, pattern in enumerate(forbidden_patterns):
-            pattern_text = str(pattern or "").strip()
-            if not pattern_text:
-                errors.append(f"{label}: forbidden_patterns[{pattern_index}] 为空")
-                continue
-            try:
-                compiled_patterns.append((pattern_text, re.compile(pattern_text)))
-            except re.error as exc:
-                errors.append(f"{label}: forbidden_patterns[{pattern_index}] 正则无效：{exc}")
-
-        if not isinstance(scene.get("forbidden_knowledge"), list) or not scene.get("forbidden_knowledge"):
-            errors.append(f"{label}: forbidden_knowledge 至少需要 1 条")
-
-        public_texts = {
-            "brief": str(scene.get("brief") or ""),
-            "public_state": str(scene.get("public_state") or ""),
-        }
-        for opening_index, opening in enumerate(openings):
-            if isinstance(opening, dict):
-                public_texts[f"openings[{opening_index}].text"] = str(opening.get("text") or "")
-        for pattern_text, compiled in compiled_patterns:
-            for field, text in public_texts.items():
-                if text and compiled.search(text):
-                    errors.append(f"{label}: 公开字段 {field} 命中禁忌知识正则 {pattern_text}")
-
-        if str(scene.get("proposal_stage") or "") == "未颁布":
-            all_patterns = "\n".join(str(item) for item in forbidden_patterns)
-            for phrase in ("收回成命", "前功尽弃", "成命"):
-                if phrase not in all_patterns:
-                    errors.append(f"{label}: 未颁布事件需要禁止“{phrase}”一类措辞")
-            npc_context = str(scene.get("npc_context") or "")
-            if "尚未" not in npc_context and "未颁布" not in npc_context:
-                errors.append(f"{label}: 未颁布事件的 npc_context 需要明确说明尚未颁布")
-
-    if errors:
-        raise RuntimeError("入局事件卡校验失败：\n- " + "\n- ".join(errors))
-    return True
-
-INTRIGUE_SCENES_VALID = _validate_intrigue_scenes(INTRIGUE_SCENES)
 
 def _pick_intrigue_scene(seed_text: str = "") -> Dict:
     seed = int(hashlib.sha256((seed_text or str(time.time())).encode("utf-8")).hexdigest()[:8], 16)
