@@ -24,7 +24,7 @@
 
 ## Phase 1：content_store 模块 + 调用点迁移 + 默认场景去位置化
 
-### Task 1：测试基础设施 + 黄金基线
+### Task 1：测试基础设施 + 黄金基线 ✅
 
 **Files:**
 - Modify: `requirements.txt`
