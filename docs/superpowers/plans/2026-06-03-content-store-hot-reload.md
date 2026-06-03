@@ -819,7 +819,7 @@ git commit -m "fix: constant-time admin key comparison (CR P1)"
 
 ---
 
-### Task 2：POST /admin/content/reload（single-flight + 线程池 + 限速）
+### Task 2：POST /admin/content/reload（single-flight + 线程池 + 限速）✅
 
 **Files:**
 - Modify: `api.py`（新增端点 + import）

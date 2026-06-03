@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Header, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -958,6 +959,22 @@ async def admin_analytics(key: Optional[str] = None, x_admin_key: Optional[str] 
     except Exception as exc:
         _log_analytics_failure("admin_payload", exc)
         raise HTTPException(status_code=503, detail="统计数据库暂时不可用，请检查 analytics_data 或数据库配置")
+
+# 内容热重载：single-flight（asyncio.Lock）+ 线程池执行同步 reload + 限速（并发拒绝）
+_content_reload_lock = asyncio.Lock()
+
+
+@app.post("/admin/content/reload")
+async def admin_content_reload(x_admin_key: Optional[str] = Header(None, alias="X-ADMIN-KEY")):
+    _require_admin_key(None, x_admin_key)  # 仅接受 Header，不接受 query 参数
+    if _content_reload_lock.locked():
+        raise HTTPException(status_code=409, detail="内容正在重载，请稍候")
+    async with _content_reload_lock:
+        try:
+            await run_in_threadpool(content_store.reload)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"内容重载失败：{exc}")
+    return {"success": True, "message": "内容已重载"}
 
 def check_rate_limit(player_id: str) -> bool:
     now = time.time()
