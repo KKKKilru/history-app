@@ -2659,13 +2659,57 @@ async def time_travel_talk_stream(req: TimeTravelTalkRequest,
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 SHARE_DIR = Path("static/images/share").resolve()
+SHARE_DIR_MAX_FILES = 500
+
+
+def _prune_share_dir(max_files: int = SHARE_DIR_MAX_FILES) -> None:
+    """Best-effort retention: keep newest N share PNGs, delete the rest.
+
+    Wrapped in try/except so cleanup never blocks the response.
+    """
+    try:
+        pngs = list(SHARE_DIR.glob("*.png"))
+        if len(pngs) <= max_files:
+            return
+        pngs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for stale in pngs[max_files:]:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
 
 @app.post("/time_travel/share_card")
-async def time_travel_share_card(req: ShareCardRequest, x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
+async def time_travel_share_card(req: ShareCardRequest,
+                                 x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID"),
+                                 authorization: Optional[str] = Header(None),
+                                 x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN")):
+    # MAJOR: rate limit to prevent DoS via unbounded PNG generation.
+    player_id = x_client_id if x_client_id else "unknown_player"
+    if not check_rate_limit(player_id):
+        raise HTTPException(status_code=429, detail="生成太频繁，请稍候。")
     session = _get_travel_session(req.session_id)
     current = session["payload"]
-    branches = {b.get("key"): b for b in current.get("branch_axes", [])}
-    branch = branches.get(req.branch_key) or branches.get(current.get("branch_key")) or {}
+    # BLOCKING: share card leaks ending copy gated behind the P2 unlock wall.
+    # Mirror the talk endpoint gating — require unlock before exposing any verdict.
+    token = _get_auth_token(authorization, x_auth_token)
+    if not _intrigue_unlocked(session, token=token, code=""):
+        return {"success": False, "locked": True,
+                "hint": "解锁并完成拍板后才能生成分享卡。"}
+    # Only an actually-resolved game (ended set after the authoritative unlock
+    # gate in time_travel_talk) may be shared. Do not trust caller-supplied keys
+    # to fabricate an ending that this session never reached.
+    if not current.get("ended"):
+        return {"success": False,
+                "hint": "本局尚未拍板，暂无结局可分享。"}
+    # Resolve branch from the session's own decided branch_key, NOT the caller's.
+    resolved_key = current.get("branch_key") or ""
+    # Honor req.branch_key only when it matches the session-resolved key; ignore otherwise.
+    if req.branch_key and req.branch_key == resolved_key:
+        resolved_key = req.branch_key
+    branch = next((b for b in current.get("branch_axes", []) if b.get("key") == resolved_key), {})
     label = str(branch.get("label") or "我的抉择")
     verdict = _trim_sentence_end(str(branch.get("ending") or branch.get("impact") or "").split("。")[0])
     role = str((current.get("user_role") or {}).get("name") or "决策者")
@@ -2676,7 +2720,8 @@ async def time_travel_share_card(req: ShareCardRequest, x_client_id: Optional[st
     ok = share_card.render_share_card(out_path=out, bg_path="static/images/chibi-share-bg.png",
             font_path="static/fonts/NotoSansCJKsc-Regular.otf",
             role_name=role, branch_label=label, verdict=verdict or "（推演结局）", scene_title=title)
-    _safe_record_analytics("time_travel", x_client_id or "unknown_player", title, "", "intrigue_share")
+    _prune_share_dir()
+    _safe_record_analytics("time_travel", player_id, title, "", "intrigue_share")
     if ok:
         return {"success": True, "url": f"/static/images/share/{fname}"}
     return {"success": True, "url": None, "text": f"我以{role}身份：{label}。{verdict}"}
