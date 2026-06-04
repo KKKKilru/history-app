@@ -2541,6 +2541,15 @@ async def time_travel_talk(req: TimeTravelTalkRequest,
         ended = bool(data.get("ended", False)) if player_decided else False
         ending = str(data.get("ending") or "")[:800] if player_decided else ""
         if player_decided:
+            # 权威门控：结局真正产出前必须已解锁，杜绝上游意图预测漏判导致的绕过。
+            if not _intrigue_unlocked(session, token=_get_auth_token(authorization, x_auth_token), code=""):
+                return {
+                    "success": True,
+                    "session_id": req.session_id,
+                    "locked": True,
+                    "hint": "拍板结局需登录或输入内测码解锁。",
+                    "ended": False,
+                }
             adviser_messages = [item for item in messages if item.get("kind") not in ("ruler", "system")][:1]
             resolution_text = _intrigue_resolution_text(current, player_plan)
             _cost = session.get("cost", {})
@@ -2559,13 +2568,24 @@ async def time_travel_talk(req: TimeTravelTalkRequest,
             ending = "你已经做出决定，本局进入新的历史分支。"
     except Exception:
         data = _intrigue_talk_fallback(current, person_name, req.message.strip())
+        ended = bool(data.get("ended", False))
+        # 权威门控：fallback 用更宽的 _intrigue_is_player_decision 独立判定结局，
+        # 可能绕过上游 intent==command 的解锁 gate。任何结局 payload 返回前必须已解锁，
+        # 否则降级为 locked，不返回 resolution。
+        if ended and not _intrigue_unlocked(session, token=_get_auth_token(authorization, x_auth_token), code=""):
+            return {
+                "success": True,
+                "session_id": req.session_id,
+                "locked": True,
+                "hint": "拍板结局需登录或输入内测码解锁。",
+                "ended": False,
+            }
         messages = _sanitize_intrigue_forbidden_knowledge(current, data["messages"])
         messages = _repair_intrigue_stage_language(current, messages)
         messages = _repair_intrigue_speaker_voice(current, messages)
-        ended = bool(data.get("ended", False))
         ending = str(data.get("ending") or "")[:800]
         # 视觉决策路径（fallback 出结局）同样埋点 complete。
-        # 能走到这里说明已通过上方 gating（intent == command 时已校验解锁）。
+        # 走到这里 ended 为真说明已通过上方权威解锁门控。
         if ended and intent == "command":
             _cost = session.get("cost", {})
             _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "",
