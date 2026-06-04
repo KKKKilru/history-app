@@ -104,7 +104,7 @@ git add api.py tests/test_resolution.py
 git commit -m "feat(intrigue): data-driven resolution ending (backward-compatible)"
 ```
 
-### Task 2：赤壁 3 主 branch 补 `ending` 字段
+### Task 2：赤壁 3 主 branch 补 `ending` 字段 ✅
 
 **Files:** Modify `data/intrigue_scenes_batch_01.json`（`three_kingdoms_chibi_council` 的 branch_axes）；Test `tests/test_chibi_scene.py`
 
