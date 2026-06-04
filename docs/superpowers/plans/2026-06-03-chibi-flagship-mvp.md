@@ -462,7 +462,7 @@ git add requirements.txt static/fonts/ static/images/chibi-share-bg.png
 git commit -m "chore(share): add pillow, bundle CJK font + 赤壁 share background"
 ```
 
-### Task 2：`share_card.py` 渲染纯函数
+### Task 2：`share_card.py` 渲染纯函数 ✅
 
 **Files:** Create `share_card.py`；Test `tests/test_share_card.py`
 
