@@ -2056,6 +2056,14 @@ def _intrigue_resolution_text(current: Dict, message: str) -> str:
     impact = str((branch or {}).get("impact") or "")
     scene_id = current.get("scene_id", "")
     orthodox = _orthodox_history_text(current)
+    ending = str((branch or {}).get("ending") or "").strip()
+    if ending:
+        ruler = str((current.get("user_role") or {}).get("name") or "决策者")
+        return (
+            f"本局推演：{ruler}采纳了你的方案，{plan}。"
+            f"{_trim_sentence_end(ending)}。"
+            f"正史中，{orthodox}"
+        )
     if scene_id == "qin_shaqiu_edict":
         return (
             f"本局推演：决策者采纳了你的方案，{plan}。"

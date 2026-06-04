@@ -27,7 +27,7 @@
 
 ## Phase 1：结局收口（数据驱动 + 赤壁 3 ending）
 
-### Task 1：`_intrigue_resolution_text` 支持数据驱动 ending（旧场景兼容）
+### Task 1：`_intrigue_resolution_text` 支持数据驱动 ending（旧场景兼容）✅
 
 **Files:** Modify `api.py`（`_intrigue_resolution_text`，~2191）；Test `tests/test_resolution.py`
 
