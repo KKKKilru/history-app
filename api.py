@@ -35,6 +35,7 @@ except Exception:
 load_dotenv()
 
 import content_store
+import share_card
 
 app = FastAPI()
 
@@ -1040,6 +1041,10 @@ class TimeTravelTalkRequest(BaseModel):
 class TimeTravelUnlockRequest(BaseModel):
     session_id: str
     code: Optional[str] = ""
+
+class ShareCardRequest(BaseModel):
+    session_id: str
+    branch_key: Optional[str] = ""
 
 def _normalize_person_name(name: str) -> str:
     return re.sub(r"[\s·・，。！？、,.!?《》〈〉“”\"'’‘]", "", name or "").lower()
@@ -2652,6 +2657,29 @@ async def time_travel_talk_stream(req: TimeTravelTalkRequest,
         yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+SHARE_DIR = Path("static/images/share").resolve()
+
+@app.post("/time_travel/share_card")
+async def time_travel_share_card(req: ShareCardRequest, x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
+    session = _get_travel_session(req.session_id)
+    current = session["payload"]
+    branches = {b.get("key"): b for b in current.get("branch_axes", [])}
+    branch = branches.get(req.branch_key) or branches.get(current.get("branch_key")) or {}
+    label = str(branch.get("label") or "我的抉择")
+    verdict = _trim_sentence_end(str(branch.get("ending") or branch.get("impact") or "").split("。")[0])
+    role = str((current.get("user_role") or {}).get("name") or "决策者")
+    title = str(current.get("title") or "入局")
+    SHARE_DIR.mkdir(parents=True, exist_ok=True)
+    fname = f"{uuid.uuid4().hex}.png"
+    out = str(SHARE_DIR / fname)
+    ok = share_card.render_share_card(out_path=out, bg_path="static/images/chibi-share-bg.png",
+            font_path="static/fonts/NotoSansCJKsc-Regular.otf",
+            role_name=role, branch_label=label, verdict=verdict or "（推演结局）", scene_title=title)
+    _safe_record_analytics("time_travel", x_client_id or "unknown_player", title, "", "intrigue_share")
+    if ok:
+        return {"success": True, "url": f"/static/images/share/{fname}"}
+    return {"success": True, "url": None, "text": f"我以{role}身份：{label}。{verdict}"}
 
 @app.post("/guess_game/start")
 async def guess_game_start(req: GuessGameStartRequest):

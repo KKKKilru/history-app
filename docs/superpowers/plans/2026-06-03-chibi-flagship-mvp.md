@@ -553,7 +553,7 @@ git add share_card.py tests/test_share_card.py
 git commit -m "feat(share): share_card.py Pillow renderer (best-effort)"
 ```
 
-### Task 3：`POST /time_travel/share_card` 接口 + gitignore 产物
+### Task 3：`POST /time_travel/share_card` 接口 + gitignore 产物 ✅
 
 **Files:** Modify `api.py`、`.gitignore`；Test `tests/test_share_card_endpoint.py`
 
