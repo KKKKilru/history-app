@@ -154,7 +154,7 @@ git add data/intrigue_scenes_batch_01.json tests/test_chibi_scene.py
 git commit -m "content(intrigue): add anchored endings to赤壁 3 main branches"
 ```
 
-### Task 3：端到端快照（赤壁 3 结局各异且锚定正史）
+### Task 3：端到端快照（赤壁 3 结局各异且锚定正史）✅
 
 **Files:** Test `tests/test_chibi_endings.py`
 
