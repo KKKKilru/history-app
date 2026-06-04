@@ -242,6 +242,11 @@ Object.assign(elements, {
     shareCardArea: document.getElementById('share-card-area'),
     shareCardBtn: document.getElementById('share-card-btn'),
     shareCardBox: document.getElementById('share-card-box'),
+    visualRecordBtn: document.getElementById('visual-record-btn'),
+    visualRecordDrawer: document.getElementById('visual-record-drawer'),
+    visualRecordBackdrop: document.getElementById('visual-record-backdrop'),
+    visualRecordClose: document.getElementById('visual-record-close'),
+    visualRecordList: document.getElementById('visual-record-list'),
     chibiMapModal: document.getElementById('chibi-map-modal'),
     chibiMapClose: document.getElementById('chibi-map-close')
 });
@@ -361,6 +366,72 @@ function closeChibiMapModal() {
     elements.chibiMapModal?.classList.add('hidden');
     elements.chibiMapModal?.setAttribute('aria-hidden', 'true');
     elements.visualMapBtn?.focus();
+}
+
+// 朝议实录：以当前 visualQueue（本局至今全部发言）安全重建一个可滚动的完整对话列表。
+// 数据源用 state.timeTravel.visualQueue —— 视觉局里 payload.dialogue 只是开局快照，
+// 之后每轮的 user/大臣/system 发言都只追加到 visualQueue，所以它才是实时完整的那份。
+function buildRecordEntry(item = {}) {
+    const kind = item.kind || 'ai';
+    const speaker = normalizeVisualSpeaker(item.speaker || '', kind);
+    const role = item.role || visualRoleForSpeaker(speaker);
+    const entry = document.createElement('div');
+    entry.className = `ruju-record-item ruju-record-${kind}`;
+    const head = document.createElement('div');
+    head.className = 'ruju-record-speaker';
+    const nameEl = document.createElement('b');
+    nameEl.textContent = speaker;
+    head.appendChild(nameEl);
+    if (role) {
+        const roleEl = document.createElement('span');
+        roleEl.textContent = role;
+        head.appendChild(roleEl);
+    }
+    const textEl = document.createElement('p');
+    textEl.textContent = item.text || '';  // 安全：textContent，绝不 innerHTML 拼接发言内容。
+    entry.append(head, textEl);
+    return entry;
+}
+
+function renderTravelRecord() {
+    if (!elements.visualRecordList) return;
+    const queue = state.timeTravel.visualQueue || [];
+    elements.visualRecordList.replaceChildren();
+    if (!queue.length) {
+        const empty = document.createElement('p');
+        empty.className = 'ruju-record-empty';
+        empty.textContent = '本局还没有发言记录。';
+        elements.visualRecordList.appendChild(empty);
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    queue.forEach(item => {
+        if (!item || !item.text) return;
+        frag.appendChild(buildRecordEntry(item));
+    });
+    elements.visualRecordList.appendChild(frag);
+    elements.visualRecordList.scrollTop = elements.visualRecordList.scrollHeight;
+}
+
+function openTravelRecord() {
+    if (!elements.visualRecordDrawer) return;
+    renderTravelRecord();  // 每次打开按当前 visualQueue 重建，不打断现场打字机/流式。
+    elements.visualRecordDrawer.classList.remove('hidden');
+    elements.visualRecordDrawer.setAttribute('aria-hidden', 'false');
+    elements.visualRecordBtn?.setAttribute('aria-expanded', 'true');
+    elements.visualRecordClose?.focus();
+}
+
+function closeTravelRecord() {
+    if (!elements.visualRecordDrawer) return;
+    elements.visualRecordDrawer.classList.add('hidden');
+    elements.visualRecordDrawer.setAttribute('aria-hidden', 'true');
+    elements.visualRecordBtn?.setAttribute('aria-expanded', 'false');
+    elements.visualRecordBtn?.focus();
+}
+
+function isTravelRecordOpen() {
+    return Boolean(elements.visualRecordDrawer) && !elements.visualRecordDrawer.classList.contains('hidden');
 }
 
 function initRememberLoginOption() {
@@ -870,6 +941,15 @@ async function init() {
     });
     elements.visualMapBtn?.addEventListener('click', openChibiMapModal);
     elements.chibiMapClose?.addEventListener('click', closeChibiMapModal);
+    elements.visualRecordBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTravelRecord();
+    });
+    elements.visualRecordClose?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeTravelRecord();
+    });
+    elements.visualRecordBackdrop?.addEventListener('click', closeTravelRecord);
     elements.chibiMapModal?.addEventListener('click', (e) => {
         if (e.target === elements.chibiMapModal) closeChibiMapModal();
     });
@@ -897,6 +977,11 @@ async function init() {
         generateShareCard(state.timeTravel.sessionId, branchKey);
     });
     document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isTravelRecordOpen()) {
+            e.preventDefault();
+            closeTravelRecord();
+            return;
+        }
         if (e.key === 'Escape' && !elements.chibiMapModal?.classList.contains('hidden')) {
             e.preventDefault();
             closeChibiMapModal();
@@ -904,6 +989,7 @@ async function init() {
         }
         if (state.currentMode !== "time-travel") return;
         if (elements.travelVisualPanel?.classList.contains('hidden')) return;
+        if (isTravelRecordOpen()) return;  // 实录打开时不抢现场的继续/推进键。
         if (!["Enter", " "].includes(e.key) && e.code !== "Space") return;
         const target = e.target;
         if (target?.closest?.('input, button, textarea, select')) return;
@@ -1710,6 +1796,7 @@ function appendVisualItems(items = [], options = {}) {
     }
     updateVisualInputAvailability();
     updateVisualContinueAvailability();
+    if (isTravelRecordOpen()) renderTravelRecord();  // 实录开着时同步刷新（不影响现场）。
 }
 
 function renderVisualChoiceButtons(payload = {}) {
@@ -2095,6 +2182,7 @@ async function processVisualNovelPendingInput() {
             } else if (payload.type === 'message_end') {
                 streamText = '';
                 if (currentStreamItem) currentStreamItem.complete = true;
+                if (isTravelRecordOpen()) renderTravelRecord();  // 流式发言收尾后刷新实录。
                 if (currentStreamItem === displayedStreamItem) {
                     state.timeTravel.visualTyping = false;
                     updateVisualInputAvailability();

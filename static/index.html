@@ -9,7 +9,7 @@
   <script defer src="https://cdn.tailwindcss.com"></script>
   
   <!-- 引入自定义主题覆盖 -->
-  <link rel="stylesheet" href="/static/css/styles.css?v=ruju-devtab-20260603">
+  <link rel="stylesheet" href="/static/css/styles.css?v=ruju-record-20260603">
   
   <!-- Google Fonts: 马山正书法体 + ZCOOL小薇体 + 思源宋体 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -270,6 +270,7 @@
                     <button id="visual-map-btn" type="button">地图</button>
                   </div>
                   <div class="ruju-visual-tools">
+                    <button id="visual-record-btn" type="button" class="ruju-record-btn" aria-label="打开朝议实录" aria-haspopup="dialog" aria-expanded="false">📜 朝议实录</button>
                     <div id="visual-round">第 1 轮</div>
                   </div>
                 </div>
@@ -297,6 +298,16 @@
                 <div id="share-card-area" class="ruju-share-area hidden">
                   <button id="share-card-btn" type="button" class="ruju-share-btn">生成分享卡</button>
                   <div id="share-card-box" class="ruju-share-box"></div>
+                </div>
+                <div id="visual-record-drawer" class="ruju-record-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="visual-record-title" aria-hidden="true">
+                  <div class="ruju-record-backdrop" id="visual-record-backdrop"></div>
+                  <div class="ruju-record-panel" role="document">
+                    <div class="ruju-record-head">
+                      <h3 id="visual-record-title">📜 朝议实录</h3>
+                      <button id="visual-record-close" type="button" class="ruju-record-close" aria-label="收起朝议实录">✕</button>
+                    </div>
+                    <div id="visual-record-list" class="ruju-record-list" tabindex="0"></div>
+                  </div>
                 </div>
               </div>
             </section>
@@ -527,6 +538,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="/static/js/app.js?v=ruju-devtab-20260603"></script>
+  <script type="module" src="/static/js/app.js?v=ruju-record-20260603"></script>
 </body>
 </html>

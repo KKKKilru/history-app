@@ -2602,6 +2602,191 @@ body {
     background: rgba(84, 25, 17, 0.62);
 }
 
+/* ===== 朝议实录（完整对话历史抽屉） ===== */
+.ruju-record-btn {
+    width: fit-content;
+    min-height: 2.2rem;
+    border: 1px solid var(--cinema-line-strong);
+    border-radius: 4px;
+    background: rgba(12, 8, 5, 0.62);
+    color: var(--cinema-gold);
+    padding: 0 0.78rem;
+    font-size: 0.82rem;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    box-shadow: inset 0 0 16px rgba(255, 214, 142, 0.05);
+    cursor: pointer;
+}
+
+.ruju-record-btn:hover {
+    border-color: var(--cinema-gold);
+    background: rgba(84, 25, 17, 0.62);
+}
+
+.ruju-record-drawer {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.ruju-record-drawer.hidden {
+    display: none !important;
+}
+
+.ruju-record-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(3, 2, 1, 0.66);
+    backdrop-filter: blur(2px);
+    cursor: pointer;
+}
+
+.ruju-record-panel {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: min(34rem, 92%);
+    height: 100%;
+    background:
+        linear-gradient(180deg, rgba(24, 17, 11, 0.96), rgba(14, 10, 7, 0.97)),
+        var(--cinema-panel);
+    border-left: 1px solid var(--cinema-line-strong);
+    box-shadow: -22px 0 60px rgba(0, 0, 0, 0.6);
+    animation: rujuRecordSlide 0.24s ease-out;
+}
+
+@keyframes rujuRecordSlide {
+    from { transform: translateX(100%); opacity: 0.4; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+.ruju-record-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1.1rem 1.25rem 0.9rem;
+    border-bottom: 1px solid var(--cinema-line);
+}
+
+.ruju-record-head h3 {
+    margin: 0;
+    color: var(--cinema-gold);
+    font-family: 'Ma Shan Zheng', 'ZCOOL XiaoWei', 'Noto Serif SC', serif;
+    font-size: 1.5rem;
+    letter-spacing: 0.08em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
+.ruju-record-close {
+    border: 1px solid var(--cinema-line-strong);
+    border-radius: 4px;
+    background: rgba(12, 8, 5, 0.62);
+    color: var(--cinema-gold);
+    width: 2.1rem;
+    height: 2.1rem;
+    font-size: 0.95rem;
+    font-weight: 900;
+    cursor: pointer;
+}
+
+.ruju-record-close:hover {
+    border-color: var(--cinema-gold);
+    background: rgba(84, 25, 17, 0.62);
+}
+
+.ruju-record-list {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 1rem 1.25rem 1.4rem;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cinema-gold-soft) transparent;
+}
+
+.ruju-record-list::-webkit-scrollbar {
+    width: 7px;
+}
+
+.ruju-record-list::-webkit-scrollbar-thumb {
+    background: var(--cinema-gold-soft);
+    border-radius: 4px;
+}
+
+.ruju-record-empty {
+    margin: auto;
+    color: var(--cinema-muted);
+    font-size: 0.9rem;
+}
+
+.ruju-record-item {
+    border: 1px solid var(--cinema-line);
+    border-radius: 6px;
+    background: var(--cinema-panel-soft);
+    padding: 0.7rem 0.85rem;
+}
+
+.ruju-record-item.ruju-record-user {
+    border-color: rgba(66, 216, 231, 0.34);
+    background: linear-gradient(180deg, rgba(10, 28, 31, 0.6), rgba(8, 20, 22, 0.5));
+    margin-left: 1.4rem;
+}
+
+.ruju-record-item.ruju-record-system {
+    border-color: var(--cinema-red-glow);
+    background: linear-gradient(180deg, rgba(45, 12, 10, 0.6), rgba(28, 9, 8, 0.5));
+}
+
+.ruju-record-speaker {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 0.35rem;
+}
+
+.ruju-record-speaker b {
+    color: var(--cinema-gold);
+    font-size: 0.92rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+}
+
+.ruju-record-user .ruju-record-speaker b {
+    color: var(--cinema-cyan);
+}
+
+.ruju-record-speaker span {
+    color: var(--cinema-muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+}
+
+.ruju-record-item p {
+    margin: 0;
+    color: var(--cinema-text);
+    font-size: 0.95rem;
+    line-height: 1.62;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+@media (max-width: 640px) {
+    .ruju-record-panel {
+        width: 100%;
+        border-left: none;
+    }
+    .ruju-record-item.ruju-record-user {
+        margin-left: 0.6rem;
+    }
+}
+
 .ruju-visual-dialogue {
     position: absolute;
     z-index: 3;
