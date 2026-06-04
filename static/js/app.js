@@ -63,6 +63,7 @@ const state = {
     authUser: null,
     authReady: false,
     pendingEntry: "",
+    timeTravelDevUnlocked: localStorage.getItem('intrigue_dev_unlocked') === '1',
     guessGame: {
         sessionId: null,
         userPerson: "",
@@ -741,6 +742,8 @@ async function init() {
         if(hash === "guess-game") {
             showGuessGame();
         } else if(hash === PRIVATE_TIME_TRAVEL_HASH) {
+            state.timeTravelDevUnlocked = true;
+            localStorage.setItem('intrigue_dev_unlocked', '1');
             showTimeTravel({ privateEntry: true });
         } else if(hash === "time-travel") {
             showHome();
@@ -796,7 +799,7 @@ async function init() {
                 document.querySelectorAll('[data-top-action]').forEach(item => item.classList.toggle('active', item === button));
                 showGuessGame();
             } else if (action === "time-travel") {
-                if (isLawClassroomDemo()) {
+                if (isLawClassroomDemo() || state.timeTravelDevUnlocked) {
                     showTimeTravel({ privateEntry: true });
                 } else {
                     showFeatureNotice("入局玩法正在开发中，暂未开放试玩。");
