@@ -379,7 +379,7 @@ git add api.py tests/test_resolution_gating.py
 git commit -m "feat(intrigue): gate ending behind unlock + intrigue_complete event"
 ```
 
-### Task 4：单局成本 tally（best-effort）
+### Task 4：单局成本 tally（best-effort）✅
 
 **Files:** Modify `api.py`（session 累计 + complete 时记录）；Test `tests/test_cost_tally.py`
 

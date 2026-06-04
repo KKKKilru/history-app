@@ -2162,6 +2162,13 @@ def _intrigue_unlocked(session: Dict, token: str = "", code: str = "") -> bool:
         return True
     return False
 
+
+def _intrigue_add_cost(session: Dict, model_calls: int = 0, tts_chars: int = 0) -> None:
+    """累计单局成本（model 调用次数、TTS 字符数）。best-effort，仅做计数。"""
+    cost = session.setdefault("cost", {"model_calls": 0, "tts_chars": 0})
+    cost["model_calls"] += int(model_calls)
+    cost["tts_chars"] += int(tts_chars)
+
 async def _call_travel_model(
     messages: List[Dict],
     max_tokens: int = 1100,
@@ -2357,6 +2364,7 @@ result, title, era, year, location, character, user_role, status, scene, encount
             model=TIME_TRAVEL_FAST_MODEL,
             timeout_seconds=TIME_TRAVEL_FAST_TIMEOUT,
         )
+        _intrigue_add_cost(session, model_calls=1)
         fallback = dict(current)
         if data.get("result"):
             fallback["scene"] = f"{data.get('result')}\n\n{data.get('scene', '')}".strip()
@@ -2496,6 +2504,7 @@ async def time_travel_talk(req: TimeTravelTalkRequest,
             model=TIME_TRAVEL_FAST_MODEL,
             timeout_seconds=TIME_TRAVEL_FAST_TIMEOUT,
         )
+        _intrigue_add_cost(session, model_calls=1)
         messages = []
         if isinstance(data.get("messages"), list):
             for item in data["messages"][:4]:
@@ -2534,7 +2543,9 @@ async def time_travel_talk(req: TimeTravelTalkRequest,
         if player_decided:
             adviser_messages = [item for item in messages if item.get("kind") not in ("ruler", "system")][:1]
             resolution_text = _intrigue_resolution_text(current, player_plan)
-            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "", "intrigue_complete")
+            _cost = session.get("cost", {})
+            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "",
+                                   f"intrigue_complete|calls={_cost.get('model_calls', 0)}|tts={_cost.get('tts_chars', 0)}")
             final_messages = [
                 {
                     "speaker": "旁白",
@@ -2556,7 +2567,9 @@ async def time_travel_talk(req: TimeTravelTalkRequest,
         # 视觉决策路径（fallback 出结局）同样埋点 complete。
         # 能走到这里说明已通过上方 gating（intent == command 时已校验解锁）。
         if ended and intent == "command":
-            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "", "intrigue_complete")
+            _cost = session.get("cost", {})
+            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "",
+                                   f"intrigue_complete|calls={_cost.get('model_calls', 0)}|tts={_cost.get('tts_chars', 0)}")
     user_message = {
         "speaker": current.get("user_role", {}).get("name") or "你",
         "role": current.get("user_role", {}).get("identity") or "玩家",
