@@ -33,25 +33,43 @@ def _make_client_with_downgrade(monkeypatch):
 
 
 def test_fallback_decision_locked_despite_upstream_downgrade(monkeypatch):
+    # 真正的绕过场景：玩家**点了拍板**(force_decision=True)，但上游意图被降级、模型又失败，
+    # 走 except/fallback 出结局。未解锁必须 locked、不泄露 resolution。
     api, client = _make_client_with_downgrade(monkeypatch)
     sid = client.post("/time_travel/start", json={}).json()["session_id"]
 
-    # 含决策关键词的消息（必须/立刻/北上）但被上游降级为 debate，模型又失败 → fallback 结局路径
-    r = client.post("/time_travel/talk", json={"session_id": sid, "message": "必须立刻北上回击"})
+    r = client.post("/time_travel/talk",
+                    json={"session_id": sid, "message": "必须立刻北上回击", "force_decision": True})
     body = r.json()
 
-    # 绕过已堵：未解锁返回 locked，不出结局、不含 resolution
     assert body.get("locked") is True, body
     assert body.get("ended") is not True, body
     for msg in body.get("messages") or []:
         assert msg.get("kind") != "system", body
     assert "本局推演" not in (r.text or "")
 
-    # 解锁后同样消息能正常出结局（仍在模型失败的 fallback 路径，靠 _intrigue_is_player_decision 判定）
+    # 解锁后同样拍板能正常出结局
     client.post("/time_travel/unlock", json={"session_id": sid, "code": "code1"})
-    r2 = client.post("/time_travel/talk", json={"session_id": sid, "message": "必须立刻北上回击"})
+    r2 = client.post("/time_travel/talk",
+                     json={"session_id": sid, "message": "必须立刻北上回击", "force_decision": True})
     body2 = r2.json()
     assert body2.get("locked") is not True, body2
     assert body2.get("ended") is True, body2
+
+    importlib.reload(api)
+
+
+def test_normal_talk_not_ended_on_model_failure(monkeypatch):
+    # MAJOR-4: 普通"说"(force_decision=False) + 含决策关键词 + 上游降级 + 模型失败，
+    # 不应被兜底误判成拍板（既不出结局、也不弹 locked），照常作普通对话兜底。
+    api, client = _make_client_with_downgrade(monkeypatch)
+    sid = client.post("/time_travel/start", json={}).json()["session_id"]
+
+    r = client.post("/time_travel/talk",
+                    json={"session_id": sid, "message": "我们必须考虑北上的风险", "force_decision": False})
+    body = r.json()
+    assert body.get("locked") is not True, body   # 普通讨论不应被 lock
+    assert body.get("ended") is not True, body     # 也不应被误判成结局
+    assert "本局推演" not in (r.text or ""), body   # 不泄露 resolution
 
     importlib.reload(api)

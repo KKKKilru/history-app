@@ -2568,7 +2568,13 @@ async def time_travel_talk(req: TimeTravelTalkRequest,
             ending = "你已经做出决定，本局进入新的历史分支。"
     except Exception:
         data = _intrigue_talk_fallback(current, person_name, req.message.strip())
-        ended = bool(data.get("ended", False))
+        # MAJOR-4：模型失败时，不让兜底里更宽的 _intrigue_is_player_decision 把普通"说"
+        # 误判成拍板。仅当玩家确实拍板(force_decision)或上游 LLM 确信是 command 时才认结局。
+        ended = bool(data.get("ended", False)) and (bool(req.force_decision) or intent == "command")
+        if not ended:
+            # 未认定为结局：剥掉兜底可能预置的结局/正史 system 消息，只留大臣对话，
+            # 避免 resolution 经 messages 泄露（普通"说"被宽启发式误判时尤甚）。
+            data["messages"] = [m for m in (data.get("messages") or []) if m.get("kind") != "system"]
         # 权威门控：fallback 用更宽的 _intrigue_is_player_decision 独立判定结局，
         # 可能绕过上游 intent==command 的解锁 gate。任何结局 payload 返回前必须已解锁，
         # 否则降级为 locked，不返回 resolution。
