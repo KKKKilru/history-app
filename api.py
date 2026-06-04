@@ -146,6 +146,7 @@ TIME_TRAVEL_MODEL_TIMEOUT = float(os.environ.get("TIME_TRAVEL_MODEL_TIMEOUT", "1
 TIME_TRAVEL_FAST_MODEL = os.environ.get("TIME_TRAVEL_FAST_MODEL", "qwen3.6-flash")
 TIME_TRAVEL_FAST_TIMEOUT = float(os.environ.get("TIME_TRAVEL_FAST_TIMEOUT", "45"))
 TIME_TRAVEL_FAST_ENABLE_THINKING = os.environ.get("TIME_TRAVEL_FAST_ENABLE_THINKING", "").lower() in ("1", "true", "yes", "on")
+INTRIGUE_ACCESS_CODES = {c.strip() for c in os.environ.get("INTRIGUE_ACCESS_CODES", "").split(",") if c.strip()}
 _AUTH_MEMORY_CONN = None
 _AUTH_SQLITE_DISK_FAILED = False
 
@@ -2146,6 +2147,16 @@ def _get_travel_session(session_id: str) -> Dict:
     if not session:
         raise HTTPException(status_code=404, detail="穿越记录不存在，请重新开始。")
     return session
+
+def _intrigue_unlocked(session: Dict, token: str = "", code: str = "") -> bool:
+    """登录用户、已解锁会话、或有效内测码 任一即解锁。"""
+    if session.get("unlocked"):
+        return True
+    if token and _get_user_by_token(token):
+        return True
+    if code and code.strip() in INTRIGUE_ACCESS_CODES:
+        return True
+    return False
 
 async def _call_travel_model(
     messages: List[Dict],

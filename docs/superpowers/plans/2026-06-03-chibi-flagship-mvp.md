@@ -199,7 +199,7 @@ git commit -m "test(intrigue): 赤壁 3 endings distinct + anchored snapshot"
 
 ## Phase 2：解锁墙 + 漏斗埋点
 
-### Task 1：内测码配置 + 解锁判定 helper
+### Task 1：内测码配置 + 解锁判定 helper ✅
 
 **Files:** Modify `api.py`（env 解析 + 新 helper，放在入局区附近）；Test `tests/test_unlock.py`
 
@@ -213,6 +213,7 @@ import importlib, os
 def test_unlock_helper(monkeypatch):
     monkeypatch.setenv("INTRIGUE_ACCESS_CODES", "alpha, beta")
     import api; importlib.reload(api)
+    monkeypatch.setattr(api, "_get_user_by_token", lambda t: {"id": 1} if t else None)  # 模拟登录用户
     assert api._intrigue_unlocked(session={"unlocked": False}, token="", code="alpha") is True
     assert api._intrigue_unlocked(session={"unlocked": False}, token="", code="WRONG") is False
     assert api._intrigue_unlocked(session={"unlocked": True}, token="", code="") is True
