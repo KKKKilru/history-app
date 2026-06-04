@@ -2099,6 +2099,15 @@ async function processVisualNovelPendingInput() {
     }
     setTravelBusy(false);
     state.timeTravel.visualTyping = false;
+    if (res?.locked === true) {
+        // 拍板被门控：不当作正常结局，弹解锁引导，成功后用同一 pending 重新拍板。
+        appendVisualItems([{ speaker: '旁白', role: '系统', text: res.hint || '拍板结局需登录或输入内测码解锁。', kind: 'system' }]);
+        showIntrigueUnlockDialog(res, () => {
+            state.timeTravel.visualPendingUserRequest = pending;
+            return processVisualNovelPendingInput();
+        });
+        return;
+    }
     if (state.timeTravel.visualWaitingForNext) {
         const queue = state.timeTravel.visualQueue || [];
         const nextItem = queue[state.timeTravel.visualIndex + 1];
@@ -2194,6 +2203,12 @@ async function submitTravelTalk(message, forceDecision = false) {
     }
     setTravelBusy(false);
     res = res || { success: true, messages: streamedMessages, ended: false, round: 0 };
+    if (res.locked === true) {
+        // 拍板被门控：不当作正常结局，弹解锁引导，成功后重新提交刚才的拍板。
+        appendTravelTalk('system', res.hint || '拍板结局需登录或输入内测码解锁。');
+        showIntrigueUnlockDialog(res, () => submitTravelTalk(message, forceDecision));
+        return;
+    }
     if (elements.travelRoundPill) {
         elements.travelRoundPill.textContent = res.ended ? '已定议' : `第 ${Number(res.round || 0) + 1} 轮`;
     }
@@ -2388,10 +2403,119 @@ function handleUserYesNoAnswer(e) {
 }
 
 
+// 流式拍板被门控（locked）时，弹出解锁引导：提示登录或输入内测码。
+// 输入码后调 POST /time_travel/unlock（带 session_id + code + auth header），
+// 成功则执行 onUnlocked 重新提交刚才的拍板。用安全 DOM 构造，不用 innerHTML 拼接。
+function showIntrigueUnlockDialog(payload, onUnlocked) {
+    const existing = document.getElementById('intrigue-unlock-modal');
+    if (existing) existing.remove();
+
+    const sessionId = payload?.session_id || state.timeTravel.sessionId;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'intrigue-unlock-modal';
+    overlay.className = 'travel-decision-modal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+
+    const dialog = document.createElement('div');
+    dialog.className = 'travel-decision-dialog intrigue-unlock-dialog';
+
+    const title = document.createElement('h2');
+    title.textContent = '拍板结局需要解锁';
+    dialog.appendChild(title);
+
+    const hint = document.createElement('p');
+    hint.className = 'intrigue-unlock-hint';
+    hint.textContent = payload?.hint || '请登录账号，或输入内测码解锁完整结局。';
+    dialog.appendChild(hint);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'intrigue-unlock-input';
+    input.placeholder = '输入内测码';
+    input.setAttribute('aria-label', '内测码');
+    dialog.appendChild(input);
+
+    const error = document.createElement('p');
+    error.className = 'intrigue-unlock-error';
+    error.style.display = 'none';
+    dialog.appendChild(error);
+
+    const actions = document.createElement('div');
+    actions.className = 'travel-decision-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'intrigue-unlock-cancel';
+    cancelBtn.textContent = '取消';
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'intrigue-unlock-submit';
+    submitBtn.textContent = '解锁并继续';
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(submitBtn);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    setTimeout(() => input.focus(), 0);
+
+    const close = () => overlay.remove();
+
+    const doUnlock = async () => {
+        const code = input.value.trim();
+        if (!sessionId) {
+            error.textContent = '会话已失效，请重新开始本局。';
+            error.style.display = 'block';
+            return;
+        }
+        if (!code && !state.authToken) {
+            error.textContent = '请输入内测码，或先登录。';
+            error.style.display = 'block';
+            return;
+        }
+        submitBtn.disabled = true;
+        cancelBtn.disabled = true;
+        error.style.display = 'none';
+        const res = await apiPost('/time_travel/unlock', {
+            session_id: sessionId,
+            code
+        }, { auth: true });
+        if (res && res.success) {
+            close();
+            showToast('已解锁，正在重新拍板。');
+            if (typeof onUnlocked === 'function') await onUnlocked();
+        } else {
+            submitBtn.disabled = false;
+            cancelBtn.disabled = false;
+            error.textContent = (res && res.hint) || '内测码无效，请重试或先登录。';
+            error.style.display = 'block';
+        }
+    };
+
+    cancelBtn.addEventListener('click', close);
+    submitBtn.addEventListener('click', doUnlock);
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            doUnlock();
+        }
+    });
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) close();
+    });
+}
+
 async function apiStreamPost(endpoint, data, onDelta, onEvent) {
+    const headers = { 'Content-Type': 'application/json', 'X-CLIENT-ID': USER_ID };
+    if (state.authToken) {
+        headers['X-AUTH-TOKEN'] = state.authToken;
+    }
     const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CLIENT-ID': USER_ID },
+        headers,
         body: JSON.stringify(data)
     });
     if (!res.ok || !res.body) {

@@ -1310,6 +1310,62 @@ body {
     font-weight: 900;
 }
 
+/* 入局拍板解锁引导弹窗 */
+.intrigue-unlock-dialog h2 {
+    margin: 0 0 0.6rem;
+    color: #5c1313;
+    font-size: 1.3rem;
+    font-weight: 900;
+}
+
+.intrigue-unlock-hint {
+    margin: 0 0 0.9rem;
+    color: #5a4636;
+    line-height: 1.7;
+}
+
+.intrigue-unlock-input {
+    width: 100%;
+    border: 1px solid #d4c3af;
+    background: #fffaf1;
+    color: #35251a;
+    padding: 0.7rem 0.85rem;
+    line-height: 1.6;
+    outline: none;
+}
+
+.intrigue-unlock-input:focus {
+    border-color: #8b2323;
+}
+
+.intrigue-unlock-error {
+    margin: 0.6rem 0 0;
+    color: #8b2323;
+    font-size: 0.92rem;
+}
+
+.intrigue-unlock-cancel {
+    border: 1px solid rgba(92, 19, 19, 0.4);
+    background: rgba(139, 35, 35, 0.06);
+    color: #5c1313;
+    padding: 0.7rem 1rem;
+    font-weight: 800;
+}
+
+.intrigue-unlock-submit {
+    border: 1px solid rgba(92, 19, 19, 0.58);
+    background: #8b2323;
+    color: #f7e5c9;
+    padding: 0.7rem 1rem;
+    font-weight: 900;
+}
+
+.intrigue-unlock-submit:disabled,
+.intrigue-unlock-cancel:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 @media (max-width: 760px) {
     .travel-start-panel,
     .travel-status-grid,

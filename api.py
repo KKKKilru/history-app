@@ -2636,6 +2636,13 @@ async def time_travel_talk_stream(req: TimeTravelTalkRequest,
             "round": result.get("round", 0),
             "messages": result.get("messages", []),
         }
+        # 透传 locked/hint/session_id，让前端能在流式拍板被门控时弹出解锁引导。
+        if "locked" in result:
+            done["locked"] = result.get("locked")
+        if "hint" in result:
+            done["hint"] = result.get("hint")
+        if "session_id" in result:
+            done["session_id"] = result.get("session_id")
         yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
