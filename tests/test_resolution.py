@@ -34,3 +34,11 @@ def test_legacy_scene_unchanged():
            "hidden_truth": "诏书有诈。", "player_plan": "先验诏书真伪。"}
     text = api._intrigue_resolution_text(cur, "先验诏书真伪")
     assert "正史中，" in text
+
+
+def test_resolution_no_double_orthodox_prefix():
+    # 真实数据的 orthodox_history 以"正史中，"开头；结果里不应出现两次
+    scene = _scene(ending="江东与刘备合力破曹。")
+    scene["orthodox_history"] = "正史中，孙权联刘抗曹，于赤壁退曹。"
+    text = api._intrigue_resolution_text(scene, "联合刘备拒曹")
+    assert text.count("正史中，") == 1
