@@ -9,7 +9,7 @@
   <script defer src="https://cdn.tailwindcss.com"></script>
   
   <!-- 引入自定义主题覆盖 -->
-  <link rel="stylesheet" href="/static/css/styles.css?v=law-classroom-page-20260601c">
+  <link rel="stylesheet" href="/static/css/styles.css?v=ruju-sharecard-20260603">
   
   <!-- Google Fonts: 马山正书法体 + ZCOOL小薇体 + 思源宋体 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -294,6 +294,10 @@
                   <button id="visual-send-btn" type="submit">说</button>
                   <button id="visual-decide-btn" type="button">拍板</button>
                 </form>
+                <div id="share-card-area" class="ruju-share-area hidden">
+                  <button id="share-card-btn" type="button" class="ruju-share-btn">生成分享卡</button>
+                  <div id="share-card-box" class="ruju-share-box"></div>
+                </div>
               </div>
             </section>
 
@@ -523,6 +527,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="/static/js/app.js?v=law-classroom-page-20260601c"></script>
+  <script type="module" src="/static/js/app.js?v=ruju-sharecard-20260603"></script>
 </body>
 </html>

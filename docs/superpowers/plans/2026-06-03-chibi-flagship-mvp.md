@@ -631,7 +631,7 @@ git add api.py .gitignore tests/test_share_card_endpoint.py
 git commit -m "feat(share): POST /time_travel/share_card + intrigue_share event"
 ```
 
-### Task 4：前端结局卡 + 分享按钮
+### Task 4：前端结局卡 + 分享按钮 ✅
 
 **Files:** Modify `static/js/app.js`、`static/index.html`、`static/css/styles.css`
 

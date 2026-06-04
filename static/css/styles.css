@@ -2843,6 +2843,72 @@ body {
     background: linear-gradient(180deg, #6e1715, #3f0e0e);
 }
 
+.ruju-share-area {
+    margin-top: 0.9rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid rgba(255, 214, 142, 0.16);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.ruju-share-area.hidden {
+    display: none;
+}
+
+.ruju-share-btn {
+    min-height: 3rem;
+    padding: 0 1.6rem;
+    border: 1px solid rgba(255, 214, 142, 0.4);
+    border-radius: 5px;
+    background: linear-gradient(180deg, #2a2113, #14100a);
+    color: var(--cinema-gold);
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.ruju-share-btn:hover {
+    border-color: var(--cinema-gold);
+    color: #ffe2ac;
+}
+
+.ruju-share-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ruju-share-box {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    color: rgba(240, 235, 225, 0.85);
+    font-size: 0.92rem;
+    text-align: center;
+}
+
+.ruju-share-box:empty {
+    display: none;
+}
+
+.ruju-share-img {
+    max-width: 100%;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 214, 142, 0.25);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ruju-share-tip {
+    margin: 0;
+    color: var(--cinema-gold-soft);
+    font-size: 0.85rem;
+    letter-spacing: 0.04em;
+}
+
 @media (max-width: 900px) {
     .chibi-map-head,
     .chibi-map-body {

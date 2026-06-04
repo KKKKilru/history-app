@@ -238,6 +238,9 @@ Object.assign(elements, {
     visualPlayerInput: document.getElementById('visual-player-input'),
     visualSendBtn: document.getElementById('visual-send-btn'),
     visualDecideBtn: document.getElementById('visual-decide-btn'),
+    shareCardArea: document.getElementById('share-card-area'),
+    shareCardBtn: document.getElementById('share-card-btn'),
+    shareCardBox: document.getElementById('share-card-box'),
     chibiMapModal: document.getElementById('chibi-map-modal'),
     chibiMapClose: document.getElementById('chibi-map-close')
 });
@@ -885,6 +888,10 @@ async function init() {
     });
     elements.visualDecideBtn?.addEventListener('click', () => {
         submitVisualNovelInput(true);
+    });
+    elements.shareCardBtn?.addEventListener('click', () => {
+        const branchKey = state.timeTravel.payload?.branch_key || '';
+        generateShareCard(state.timeTravel.sessionId, branchKey);
     });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && !elements.chibiMapModal?.classList.contains('hidden')) {
@@ -1544,6 +1551,9 @@ function prepareVisualLoading(sceneId = VISUAL_NOVEL_SCENE_ID) {
     state.timeTravel.visualBrowsingHistory = false;
     state.timeTravel.visualMaxSeenIndex = -1;
     state.timeTravel.visualIntroStep = "";
+    elements.shareCardArea?.classList.add('hidden');
+    if (elements.shareCardBox) elements.shareCardBox.replaceChildren();
+    if (elements.shareCardBtn) elements.shareCardBtn.disabled = false;
     if (elements.visualTitle) elements.visualTitle.textContent = isClassroomScene ? '公开课案例' : '赤壁战前的江东朝议';
     if (elements.visualEra) elements.visualEra.textContent = isClassroomScene ? '' : '东汉末年';
     if (elements.visualSpeakerName) elements.visualSpeakerName.textContent = '';
@@ -1755,6 +1765,7 @@ function startVisualDialogue() {
     setVisualQueue(visualDialogueItemsForPayload(payload));
     if (payload.ended) {
         appendVisualItems([{ speaker: '旁白', role: '本局结果', text: payload.ending || '这一局已经收束。', kind: 'system' }], { instant: true });
+        revealShareCardArea();
     }
     updateVisualChoiceAvailability();
 }
@@ -2133,9 +2144,50 @@ async function processVisualNovelPendingInput() {
         elements.visualPlayerInput.disabled = true;
         elements.visualSendBtn.disabled = true;
         elements.visualDecideBtn.disabled = true;
+        revealShareCardArea();
     }
     trackAnalytics('time_travel', { detail: pending.forceDecision ? 'visual_decision' : 'visual_talk', character: streamedMessages[0]?.speaker || '' });
 }
+
+function revealShareCardArea() {
+    if (!elements.shareCardArea) return;
+    elements.shareCardArea.classList.remove('hidden');
+}
+
+async function generateShareCard(sessionId, branchKey) {
+    const box = elements.shareCardBox || document.getElementById('share-card-box');
+    if (!box || !sessionId) return;
+    if (elements.shareCardBtn) elements.shareCardBtn.disabled = true;
+    box.replaceChildren();
+    box.textContent = '正在生成分享卡...';
+    try {
+        const res = await fetch('/time_travel/share_card', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, branch_key: branchKey || '' }),
+        });
+        const data = await res.json();
+        box.replaceChildren();  // 清空，避免 innerHTML 注入
+        if (data.url) {
+            const img = document.createElement('img');
+            img.src = data.url;
+            img.alt = '结局分享卡';
+            img.className = 'ruju-share-img';
+            const tip = document.createElement('p');
+            tip.className = 'ruju-share-tip';
+            tip.textContent = '长按图片保存，分享到朋友圈/小红书';
+            box.append(img, tip);
+        } else {
+            box.textContent = data.text || '分享卡生成失败，可稍后重试。';
+        }
+    } catch (err) {
+        box.replaceChildren();
+        box.textContent = '分享卡生成失败，可稍后重试。';
+    } finally {
+        if (elements.shareCardBtn) elements.shareCardBtn.disabled = false;
+    }
+}
+// 安全：用 createElement + textContent / img.src 构造，绝不用 innerHTML 拼接服务端返回值。
 
 function openTravelDecisionModal() {
     if (state.timeTravel.isBusy || !state.timeTravel.sessionId || state.timeTravel.payload?.ended) return;
