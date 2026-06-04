@@ -321,7 +321,7 @@ git add api.py tests/test_unlock_endpoint.py
 git commit -m "feat(intrigue): POST /time_travel/unlock (code/login)"
 ```
 
-### Task 3：结局 gating（未解锁返回 locked）+ complete 埋点
+### Task 3：结局 gating（未解锁返回 locked）+ complete 埋点 ✅
 
 **Files:** Modify `api.py`（talk 决策路径，~2620-2640；以及 ~1780 视觉决策路径）；Test `tests/test_resolution_gating.py`
 

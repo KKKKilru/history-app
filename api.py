@@ -2371,7 +2371,10 @@ result, title, era, year, location, character, user_role, status, scene, encount
     return {"success": True, "session_id": req.session_id, **payload}
 
 @app.post("/time_travel/talk")
-async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
+async def time_travel_talk(req: TimeTravelTalkRequest,
+                           x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID"),
+                           authorization: Optional[str] = Header(None),
+                           x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN")):
     player_id = x_client_id if x_client_id else "unknown_player"
     if not check_rate_limit(player_id):
         raise HTTPException(status_code=429, detail="说话太快了，请稍等一下。")
@@ -2428,6 +2431,18 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
     judged_plan = str(turn_judgement.get("plan") or "").strip()
     player_plan = _merge_intrigue_plan(current, judged_plan or _intrigue_player_plan(current, req.message.strip()))
     current["player_plan"] = player_plan
+    # 结局 gating：玩家拍板出结局前，必须已登录或解锁内测码。
+    # 仅拦截"拍板出结局"（intent == command），不影响普通大臣对话/追问。
+    if intent == "command":
+        token = _get_auth_token(authorization, x_auth_token)
+        if not _intrigue_unlocked(session, token=token, code=""):
+            return {
+                "success": True,
+                "session_id": req.session_id,
+                "locked": True,
+                "hint": "拍板结局需登录或输入内测码解锁。",
+                "ended": False,
+            }
     adviser_instruction = ""
     if wants_all_advisers:
         adviser_names = "、".join(str(person.get("name") or "") for person in people if person.get("name"))
@@ -2519,6 +2534,7 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
         if player_decided:
             adviser_messages = [item for item in messages if item.get("kind") not in ("ruler", "system")][:1]
             resolution_text = _intrigue_resolution_text(current, player_plan)
+            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "", "intrigue_complete")
             final_messages = [
                 {
                     "speaker": "旁白",
@@ -2537,6 +2553,10 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
         messages = _repair_intrigue_speaker_voice(current, messages)
         ended = bool(data.get("ended", False))
         ending = str(data.get("ending") or "")[:800]
+        # 视觉决策路径（fallback 出结局）同样埋点 complete。
+        # 能走到这里说明已通过上方 gating（intent == command 时已校验解锁）。
+        if ended and intent == "command":
+            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "", "intrigue_complete")
     user_message = {
         "speaker": current.get("user_role", {}).get("name") or "你",
         "role": current.get("user_role", {}).get("identity") or "玩家",
@@ -2556,8 +2576,11 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
     return {"success": True, "messages": messages, "ended": ended, "ending": ending, "round": round_no}
 
 @app.post("/time_travel/talk_stream")
-async def time_travel_talk_stream(req: TimeTravelTalkRequest, x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
-    result = await time_travel_talk(req, x_client_id)
+async def time_travel_talk_stream(req: TimeTravelTalkRequest,
+                                  x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID"),
+                                  authorization: Optional[str] = Header(None),
+                                  x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN")):
+    result = await time_travel_talk(req, x_client_id, authorization, x_auth_token)
 
     async def event_stream():
         for item in result.get("messages", []):
