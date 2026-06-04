@@ -16,3 +16,8 @@ venv/
 test_*.py
 # 但项目测试套件（tests/ 下的测试文件）要纳入版本控制
 !tests/test_*.py
+# 生成/运行时图片产物
+static/images/generated/
+
+static/images/share/
+static/audio/

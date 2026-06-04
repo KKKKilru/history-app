@@ -63,6 +63,7 @@ const state = {
     authUser: null,
     authReady: false,
     pendingEntry: "",
+    timeTravelDevUnlocked: localStorage.getItem('intrigue_dev_unlocked') === '1',
     guessGame: {
         sessionId: null,
         userPerson: "",
@@ -238,6 +239,14 @@ Object.assign(elements, {
     visualPlayerInput: document.getElementById('visual-player-input'),
     visualSendBtn: document.getElementById('visual-send-btn'),
     visualDecideBtn: document.getElementById('visual-decide-btn'),
+    shareCardArea: document.getElementById('share-card-area'),
+    shareCardBtn: document.getElementById('share-card-btn'),
+    shareCardBox: document.getElementById('share-card-box'),
+    visualRecordBtn: document.getElementById('visual-record-btn'),
+    visualRecordDrawer: document.getElementById('visual-record-drawer'),
+    visualRecordBackdrop: document.getElementById('visual-record-backdrop'),
+    visualRecordClose: document.getElementById('visual-record-close'),
+    visualRecordList: document.getElementById('visual-record-list'),
     chibiMapModal: document.getElementById('chibi-map-modal'),
     chibiMapClose: document.getElementById('chibi-map-close')
 });
@@ -357,6 +366,72 @@ function closeChibiMapModal() {
     elements.chibiMapModal?.classList.add('hidden');
     elements.chibiMapModal?.setAttribute('aria-hidden', 'true');
     elements.visualMapBtn?.focus();
+}
+
+// 朝议实录：以当前 visualQueue（本局至今全部发言）安全重建一个可滚动的完整对话列表。
+// 数据源用 state.timeTravel.visualQueue —— 视觉局里 payload.dialogue 只是开局快照，
+// 之后每轮的 user/大臣/system 发言都只追加到 visualQueue，所以它才是实时完整的那份。
+function buildRecordEntry(item = {}) {
+    const kind = item.kind || 'ai';
+    const speaker = normalizeVisualSpeaker(item.speaker || '', kind);
+    const role = item.role || visualRoleForSpeaker(speaker);
+    const entry = document.createElement('div');
+    entry.className = `ruju-record-item ruju-record-${kind}`;
+    const head = document.createElement('div');
+    head.className = 'ruju-record-speaker';
+    const nameEl = document.createElement('b');
+    nameEl.textContent = speaker;
+    head.appendChild(nameEl);
+    if (role) {
+        const roleEl = document.createElement('span');
+        roleEl.textContent = role;
+        head.appendChild(roleEl);
+    }
+    const textEl = document.createElement('p');
+    textEl.textContent = item.text || '';  // 安全：textContent，绝不 innerHTML 拼接发言内容。
+    entry.append(head, textEl);
+    return entry;
+}
+
+function renderTravelRecord() {
+    if (!elements.visualRecordList) return;
+    const queue = state.timeTravel.visualQueue || [];
+    elements.visualRecordList.replaceChildren();
+    if (!queue.length) {
+        const empty = document.createElement('p');
+        empty.className = 'ruju-record-empty';
+        empty.textContent = '本局还没有发言记录。';
+        elements.visualRecordList.appendChild(empty);
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    queue.forEach(item => {
+        if (!item || !item.text) return;
+        frag.appendChild(buildRecordEntry(item));
+    });
+    elements.visualRecordList.appendChild(frag);
+    elements.visualRecordList.scrollTop = elements.visualRecordList.scrollHeight;
+}
+
+function openTravelRecord() {
+    if (!elements.visualRecordDrawer) return;
+    renderTravelRecord();  // 每次打开按当前 visualQueue 重建，不打断现场打字机/流式。
+    elements.visualRecordDrawer.classList.remove('hidden');
+    elements.visualRecordDrawer.setAttribute('aria-hidden', 'false');
+    elements.visualRecordBtn?.setAttribute('aria-expanded', 'true');
+    elements.visualRecordClose?.focus();
+}
+
+function closeTravelRecord() {
+    if (!elements.visualRecordDrawer) return;
+    elements.visualRecordDrawer.classList.add('hidden');
+    elements.visualRecordDrawer.setAttribute('aria-hidden', 'true');
+    elements.visualRecordBtn?.setAttribute('aria-expanded', 'false');
+    elements.visualRecordBtn?.focus();
+}
+
+function isTravelRecordOpen() {
+    return Boolean(elements.visualRecordDrawer) && !elements.visualRecordDrawer.classList.contains('hidden');
 }
 
 function initRememberLoginOption() {
@@ -738,6 +813,8 @@ async function init() {
         if(hash === "guess-game") {
             showGuessGame();
         } else if(hash === PRIVATE_TIME_TRAVEL_HASH) {
+            state.timeTravelDevUnlocked = true;
+            localStorage.setItem('intrigue_dev_unlocked', '1');
             showTimeTravel({ privateEntry: true });
         } else if(hash === "time-travel") {
             showHome();
@@ -793,7 +870,7 @@ async function init() {
                 document.querySelectorAll('[data-top-action]').forEach(item => item.classList.toggle('active', item === button));
                 showGuessGame();
             } else if (action === "time-travel") {
-                if (isLawClassroomDemo()) {
+                if (isLawClassroomDemo() || state.timeTravelDevUnlocked) {
                     showTimeTravel({ privateEntry: true });
                 } else {
                     showFeatureNotice("入局玩法正在开发中，暂未开放试玩。");
@@ -864,6 +941,15 @@ async function init() {
     });
     elements.visualMapBtn?.addEventListener('click', openChibiMapModal);
     elements.chibiMapClose?.addEventListener('click', closeChibiMapModal);
+    elements.visualRecordBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTravelRecord();
+    });
+    elements.visualRecordClose?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeTravelRecord();
+    });
+    elements.visualRecordBackdrop?.addEventListener('click', closeTravelRecord);
     elements.chibiMapModal?.addEventListener('click', (e) => {
         if (e.target === elements.chibiMapModal) closeChibiMapModal();
     });
@@ -886,7 +972,16 @@ async function init() {
     elements.visualDecideBtn?.addEventListener('click', () => {
         submitVisualNovelInput(true);
     });
+    elements.shareCardBtn?.addEventListener('click', () => {
+        const branchKey = state.timeTravel.payload?.branch_key || '';
+        generateShareCard(state.timeTravel.sessionId, branchKey);
+    });
     document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isTravelRecordOpen()) {
+            e.preventDefault();
+            closeTravelRecord();
+            return;
+        }
         if (e.key === 'Escape' && !elements.chibiMapModal?.classList.contains('hidden')) {
             e.preventDefault();
             closeChibiMapModal();
@@ -894,6 +989,7 @@ async function init() {
         }
         if (state.currentMode !== "time-travel") return;
         if (elements.travelVisualPanel?.classList.contains('hidden')) return;
+        if (isTravelRecordOpen()) return;  // 实录打开时不抢现场的继续/推进键。
         if (!["Enter", " "].includes(e.key) && e.code !== "Space") return;
         const target = e.target;
         if (target?.closest?.('input, button, textarea, select')) return;
@@ -1544,6 +1640,9 @@ function prepareVisualLoading(sceneId = VISUAL_NOVEL_SCENE_ID) {
     state.timeTravel.visualBrowsingHistory = false;
     state.timeTravel.visualMaxSeenIndex = -1;
     state.timeTravel.visualIntroStep = "";
+    elements.shareCardArea?.classList.add('hidden');
+    if (elements.shareCardBox) elements.shareCardBox.replaceChildren();
+    if (elements.shareCardBtn) elements.shareCardBtn.disabled = false;
     if (elements.visualTitle) elements.visualTitle.textContent = isClassroomScene ? '公开课案例' : '赤壁战前的江东朝议';
     if (elements.visualEra) elements.visualEra.textContent = isClassroomScene ? '' : '东汉末年';
     if (elements.visualSpeakerName) elements.visualSpeakerName.textContent = '';
@@ -1697,6 +1796,7 @@ function appendVisualItems(items = [], options = {}) {
     }
     updateVisualInputAvailability();
     updateVisualContinueAvailability();
+    if (isTravelRecordOpen()) renderTravelRecord();  // 实录开着时同步刷新（不影响现场）。
 }
 
 function renderVisualChoiceButtons(payload = {}) {
@@ -1755,6 +1855,7 @@ function startVisualDialogue() {
     setVisualQueue(visualDialogueItemsForPayload(payload));
     if (payload.ended) {
         appendVisualItems([{ speaker: '旁白', role: '本局结果', text: payload.ending || '这一局已经收束。', kind: 'system' }], { instant: true });
+        revealShareCardArea();
     }
     updateVisualChoiceAvailability();
 }
@@ -2081,6 +2182,7 @@ async function processVisualNovelPendingInput() {
             } else if (payload.type === 'message_end') {
                 streamText = '';
                 if (currentStreamItem) currentStreamItem.complete = true;
+                if (isTravelRecordOpen()) renderTravelRecord();  // 流式发言收尾后刷新实录。
                 if (currentStreamItem === displayedStreamItem) {
                     state.timeTravel.visualTyping = false;
                     updateVisualInputAvailability();
@@ -2099,6 +2201,15 @@ async function processVisualNovelPendingInput() {
     }
     setTravelBusy(false);
     state.timeTravel.visualTyping = false;
+    if (res?.locked === true) {
+        // 拍板被门控：不当作正常结局，弹解锁引导，成功后用同一 pending 重新拍板。
+        appendVisualItems([{ speaker: '旁白', role: '系统', text: res.hint || '拍板结局需登录或输入内测码解锁。', kind: 'system' }]);
+        showIntrigueUnlockDialog(res, () => {
+            state.timeTravel.visualPendingUserRequest = pending;
+            return processVisualNovelPendingInput();
+        });
+        return;
+    }
     if (state.timeTravel.visualWaitingForNext) {
         const queue = state.timeTravel.visualQueue || [];
         const nextItem = queue[state.timeTravel.visualIndex + 1];
@@ -2124,9 +2235,50 @@ async function processVisualNovelPendingInput() {
         elements.visualPlayerInput.disabled = true;
         elements.visualSendBtn.disabled = true;
         elements.visualDecideBtn.disabled = true;
+        revealShareCardArea();
     }
     trackAnalytics('time_travel', { detail: pending.forceDecision ? 'visual_decision' : 'visual_talk', character: streamedMessages[0]?.speaker || '' });
 }
+
+function revealShareCardArea() {
+    if (!elements.shareCardArea) return;
+    elements.shareCardArea.classList.remove('hidden');
+}
+
+async function generateShareCard(sessionId, branchKey) {
+    const box = elements.shareCardBox || document.getElementById('share-card-box');
+    if (!box || !sessionId) return;
+    if (elements.shareCardBtn) elements.shareCardBtn.disabled = true;
+    box.replaceChildren();
+    box.textContent = '正在生成分享卡...';
+    try {
+        const res = await fetch('/time_travel/share_card', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, branch_key: branchKey || '' }),
+        });
+        const data = await res.json();
+        box.replaceChildren();  // 清空，避免 innerHTML 注入
+        if (data.url) {
+            const img = document.createElement('img');
+            img.src = data.url;
+            img.alt = '结局分享卡';
+            img.className = 'ruju-share-img';
+            const tip = document.createElement('p');
+            tip.className = 'ruju-share-tip';
+            tip.textContent = '长按图片保存，分享到朋友圈/小红书';
+            box.append(img, tip);
+        } else {
+            box.textContent = data.text || '分享卡生成失败，可稍后重试。';
+        }
+    } catch (err) {
+        box.replaceChildren();
+        box.textContent = '分享卡生成失败，可稍后重试。';
+    } finally {
+        if (elements.shareCardBtn) elements.shareCardBtn.disabled = false;
+    }
+}
+// 安全：用 createElement + textContent / img.src 构造，绝不用 innerHTML 拼接服务端返回值。
 
 function openTravelDecisionModal() {
     if (state.timeTravel.isBusy || !state.timeTravel.sessionId || state.timeTravel.payload?.ended) return;
@@ -2194,6 +2346,12 @@ async function submitTravelTalk(message, forceDecision = false) {
     }
     setTravelBusy(false);
     res = res || { success: true, messages: streamedMessages, ended: false, round: 0 };
+    if (res.locked === true) {
+        // 拍板被门控：不当作正常结局，弹解锁引导，成功后重新提交刚才的拍板。
+        appendTravelTalk('system', res.hint || '拍板结局需登录或输入内测码解锁。');
+        showIntrigueUnlockDialog(res, () => submitTravelTalk(message, forceDecision));
+        return;
+    }
     if (elements.travelRoundPill) {
         elements.travelRoundPill.textContent = res.ended ? '已定议' : `第 ${Number(res.round || 0) + 1} 轮`;
     }
@@ -2388,10 +2546,119 @@ function handleUserYesNoAnswer(e) {
 }
 
 
+// 流式拍板被门控（locked）时，弹出解锁引导：提示登录或输入内测码。
+// 输入码后调 POST /time_travel/unlock（带 session_id + code + auth header），
+// 成功则执行 onUnlocked 重新提交刚才的拍板。用安全 DOM 构造，不用 innerHTML 拼接。
+function showIntrigueUnlockDialog(payload, onUnlocked) {
+    const existing = document.getElementById('intrigue-unlock-modal');
+    if (existing) existing.remove();
+
+    const sessionId = payload?.session_id || state.timeTravel.sessionId;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'intrigue-unlock-modal';
+    overlay.className = 'travel-decision-modal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+
+    const dialog = document.createElement('div');
+    dialog.className = 'travel-decision-dialog intrigue-unlock-dialog';
+
+    const title = document.createElement('h2');
+    title.textContent = '拍板结局需要解锁';
+    dialog.appendChild(title);
+
+    const hint = document.createElement('p');
+    hint.className = 'intrigue-unlock-hint';
+    hint.textContent = payload?.hint || '请登录账号，或输入内测码解锁完整结局。';
+    dialog.appendChild(hint);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'intrigue-unlock-input';
+    input.placeholder = '输入内测码';
+    input.setAttribute('aria-label', '内测码');
+    dialog.appendChild(input);
+
+    const error = document.createElement('p');
+    error.className = 'intrigue-unlock-error';
+    error.style.display = 'none';
+    dialog.appendChild(error);
+
+    const actions = document.createElement('div');
+    actions.className = 'travel-decision-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'intrigue-unlock-cancel';
+    cancelBtn.textContent = '取消';
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'intrigue-unlock-submit';
+    submitBtn.textContent = '解锁并继续';
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(submitBtn);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    setTimeout(() => input.focus(), 0);
+
+    const close = () => overlay.remove();
+
+    const doUnlock = async () => {
+        const code = input.value.trim();
+        if (!sessionId) {
+            error.textContent = '会话已失效，请重新开始本局。';
+            error.style.display = 'block';
+            return;
+        }
+        if (!code && !state.authToken) {
+            error.textContent = '请输入内测码，或先登录。';
+            error.style.display = 'block';
+            return;
+        }
+        submitBtn.disabled = true;
+        cancelBtn.disabled = true;
+        error.style.display = 'none';
+        const res = await apiPost('/time_travel/unlock', {
+            session_id: sessionId,
+            code
+        }, { auth: true });
+        if (res && res.success) {
+            close();
+            showToast('已解锁，正在重新拍板。');
+            if (typeof onUnlocked === 'function') await onUnlocked();
+        } else {
+            submitBtn.disabled = false;
+            cancelBtn.disabled = false;
+            error.textContent = (res && res.hint) || '内测码无效，请重试或先登录。';
+            error.style.display = 'block';
+        }
+    };
+
+    cancelBtn.addEventListener('click', close);
+    submitBtn.addEventListener('click', doUnlock);
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            doUnlock();
+        }
+    });
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) close();
+    });
+}
+
 async function apiStreamPost(endpoint, data, onDelta, onEvent) {
+    const headers = { 'Content-Type': 'application/json', 'X-CLIENT-ID': USER_ID };
+    if (state.authToken) {
+        headers['X-AUTH-TOKEN'] = state.authToken;
+    }
     const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CLIENT-ID': USER_ID },
+        headers,
         body: JSON.stringify(data)
     });
     if (!res.ok || !res.body) {

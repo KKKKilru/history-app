@@ -35,6 +35,7 @@ except Exception:
 load_dotenv()
 
 import content_store
+import share_card
 
 app = FastAPI()
 
@@ -146,6 +147,7 @@ TIME_TRAVEL_MODEL_TIMEOUT = float(os.environ.get("TIME_TRAVEL_MODEL_TIMEOUT", "1
 TIME_TRAVEL_FAST_MODEL = os.environ.get("TIME_TRAVEL_FAST_MODEL", "qwen3.6-flash")
 TIME_TRAVEL_FAST_TIMEOUT = float(os.environ.get("TIME_TRAVEL_FAST_TIMEOUT", "45"))
 TIME_TRAVEL_FAST_ENABLE_THINKING = os.environ.get("TIME_TRAVEL_FAST_ENABLE_THINKING", "").lower() in ("1", "true", "yes", "on")
+INTRIGUE_ACCESS_CODES = {c.strip() for c in os.environ.get("INTRIGUE_ACCESS_CODES", "").split(",") if c.strip()}
 _AUTH_MEMORY_CONN = None
 _AUTH_SQLITE_DISK_FAILED = False
 
@@ -1035,6 +1037,14 @@ class TimeTravelTalkRequest(BaseModel):
     message: str
     person: Optional[str] = ""
     force_decision: bool = False
+
+class TimeTravelUnlockRequest(BaseModel):
+    session_id: str
+    code: Optional[str] = ""
+
+class ShareCardRequest(BaseModel):
+    session_id: str
+    branch_key: Optional[str] = ""
 
 def _normalize_person_name(name: str) -> str:
     return re.sub(r"[\s·・，。！？、,.!?《》〈〉“”\"'’‘]", "", name or "").lower()
@@ -2056,6 +2066,14 @@ def _intrigue_resolution_text(current: Dict, message: str) -> str:
     impact = str((branch or {}).get("impact") or "")
     scene_id = current.get("scene_id", "")
     orthodox = _orthodox_history_text(current)
+    ending = str((branch or {}).get("ending") or "").strip()
+    if ending:
+        ruler = str((current.get("user_role") or {}).get("name") or "决策者")
+        return (
+            f"本局推演：{ruler}采纳了你的方案，{plan}。"
+            f"{_trim_sentence_end(ending)}。"
+            f"正史中，{orthodox}"
+        )
     if scene_id == "qin_shaqiu_edict":
         return (
             f"本局推演：决策者采纳了你的方案，{plan}。"
@@ -2138,6 +2156,23 @@ def _get_travel_session(session_id: str) -> Dict:
     if not session:
         raise HTTPException(status_code=404, detail="穿越记录不存在，请重新开始。")
     return session
+
+def _intrigue_unlocked(session: Dict, token: str = "", code: str = "") -> bool:
+    """登录用户、已解锁会话、或有效内测码 任一即解锁。"""
+    if session.get("unlocked"):
+        return True
+    if token and _get_user_by_token(token):
+        return True
+    if code and code.strip() in INTRIGUE_ACCESS_CODES:
+        return True
+    return False
+
+
+def _intrigue_add_cost(session: Dict, model_calls: int = 0, tts_chars: int = 0) -> None:
+    """累计单局成本（model 调用次数、TTS 字符数）。best-effort，仅做计数。"""
+    cost = session.setdefault("cost", {"model_calls": 0, "tts_chars": 0})
+    cost["model_calls"] += int(model_calls)
+    cost["tts_chars"] += int(tts_chars)
 
 async def _call_travel_model(
     messages: List[Dict],
@@ -2266,6 +2301,20 @@ async def time_travel_start(req: TimeTravelStartRequest, x_client_id: Optional[s
     _safe_record_analytics("time_travel", player_id, payload.get("title", "入局"), payload.get("user_role", {}).get("name", ""), "start")
     return {"success": True, "session_id": session_id, **payload}
 
+@app.post("/time_travel/unlock")
+async def time_travel_unlock(req: TimeTravelUnlockRequest,
+                             authorization: Optional[str] = Header(None),
+                             x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN"),
+                             x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
+    session = _get_travel_session(req.session_id)
+    token = _get_auth_token(authorization, x_auth_token)
+    if _intrigue_unlocked(session, token=token, code=req.code or ""):
+        session["unlocked"] = True
+        _safe_record_analytics("time_travel", x_client_id or "unknown_player",
+                               session.get("payload", {}).get("title", "入局"), "", "intrigue_unlock")
+        return {"success": True}
+    return {"success": False, "hint": "请登录或输入有效内测码解锁完整结局。"}
+
 @app.get("/time_travel/scenes")
 async def time_travel_scenes():
     scenes = [
@@ -2320,6 +2369,7 @@ result, title, era, year, location, character, user_role, status, scene, encount
             model=TIME_TRAVEL_FAST_MODEL,
             timeout_seconds=TIME_TRAVEL_FAST_TIMEOUT,
         )
+        _intrigue_add_cost(session, model_calls=1)
         fallback = dict(current)
         if data.get("result"):
             fallback["scene"] = f"{data.get('result')}\n\n{data.get('scene', '')}".strip()
@@ -2334,7 +2384,10 @@ result, title, era, year, location, character, user_role, status, scene, encount
     return {"success": True, "session_id": req.session_id, **payload}
 
 @app.post("/time_travel/talk")
-async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
+async def time_travel_talk(req: TimeTravelTalkRequest,
+                           x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID"),
+                           authorization: Optional[str] = Header(None),
+                           x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN")):
     player_id = x_client_id if x_client_id else "unknown_player"
     if not check_rate_limit(player_id):
         raise HTTPException(status_code=429, detail="说话太快了，请稍等一下。")
@@ -2391,6 +2444,18 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
     judged_plan = str(turn_judgement.get("plan") or "").strip()
     player_plan = _merge_intrigue_plan(current, judged_plan or _intrigue_player_plan(current, req.message.strip()))
     current["player_plan"] = player_plan
+    # 结局 gating：玩家拍板出结局前，必须已登录或解锁内测码。
+    # 仅拦截"拍板出结局"（intent == command），不影响普通大臣对话/追问。
+    if intent == "command":
+        token = _get_auth_token(authorization, x_auth_token)
+        if not _intrigue_unlocked(session, token=token, code=""):
+            return {
+                "success": True,
+                "session_id": req.session_id,
+                "locked": True,
+                "hint": "拍板结局需登录或输入内测码解锁。",
+                "ended": False,
+            }
     adviser_instruction = ""
     if wants_all_advisers:
         adviser_names = "、".join(str(person.get("name") or "") for person in people if person.get("name"))
@@ -2444,6 +2509,7 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
             model=TIME_TRAVEL_FAST_MODEL,
             timeout_seconds=TIME_TRAVEL_FAST_TIMEOUT,
         )
+        _intrigue_add_cost(session, model_calls=1)
         messages = []
         if isinstance(data.get("messages"), list):
             for item in data["messages"][:4]:
@@ -2480,8 +2546,20 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
         ended = bool(data.get("ended", False)) if player_decided else False
         ending = str(data.get("ending") or "")[:800] if player_decided else ""
         if player_decided:
+            # 权威门控：结局真正产出前必须已解锁，杜绝上游意图预测漏判导致的绕过。
+            if not _intrigue_unlocked(session, token=_get_auth_token(authorization, x_auth_token), code=""):
+                return {
+                    "success": True,
+                    "session_id": req.session_id,
+                    "locked": True,
+                    "hint": "拍板结局需登录或输入内测码解锁。",
+                    "ended": False,
+                }
             adviser_messages = [item for item in messages if item.get("kind") not in ("ruler", "system")][:1]
             resolution_text = _intrigue_resolution_text(current, player_plan)
+            _cost = session.get("cost", {})
+            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "",
+                                   f"intrigue_complete|calls={_cost.get('model_calls', 0)}|tts={_cost.get('tts_chars', 0)}")
             final_messages = [
                 {
                     "speaker": "旁白",
@@ -2495,11 +2573,34 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
             ending = "你已经做出决定，本局进入新的历史分支。"
     except Exception:
         data = _intrigue_talk_fallback(current, person_name, req.message.strip())
+        # MAJOR-4：模型失败时，不让兜底里更宽的 _intrigue_is_player_decision 把普通"说"
+        # 误判成拍板。仅当玩家确实拍板(force_decision)或上游 LLM 确信是 command 时才认结局。
+        ended = bool(data.get("ended", False)) and (bool(req.force_decision) or intent == "command")
+        if not ended:
+            # 未认定为结局：剥掉兜底可能预置的结局/正史 system 消息，只留大臣对话，
+            # 避免 resolution 经 messages 泄露（普通"说"被宽启发式误判时尤甚）。
+            data["messages"] = [m for m in (data.get("messages") or []) if m.get("kind") != "system"]
+        # 权威门控：fallback 用更宽的 _intrigue_is_player_decision 独立判定结局，
+        # 可能绕过上游 intent==command 的解锁 gate。任何结局 payload 返回前必须已解锁，
+        # 否则降级为 locked，不返回 resolution。
+        if ended and not _intrigue_unlocked(session, token=_get_auth_token(authorization, x_auth_token), code=""):
+            return {
+                "success": True,
+                "session_id": req.session_id,
+                "locked": True,
+                "hint": "拍板结局需登录或输入内测码解锁。",
+                "ended": False,
+            }
         messages = _sanitize_intrigue_forbidden_knowledge(current, data["messages"])
         messages = _repair_intrigue_stage_language(current, messages)
         messages = _repair_intrigue_speaker_voice(current, messages)
-        ended = bool(data.get("ended", False))
         ending = str(data.get("ending") or "")[:800]
+        # 视觉决策路径（fallback 出结局）同样埋点 complete。
+        # 走到这里 ended 为真说明已通过上方权威解锁门控。
+        if ended and intent == "command":
+            _cost = session.get("cost", {})
+            _safe_record_analytics("time_travel", player_id, current.get("title", "入局"), "",
+                                   f"intrigue_complete|calls={_cost.get('model_calls', 0)}|tts={_cost.get('tts_chars', 0)}")
     user_message = {
         "speaker": current.get("user_role", {}).get("name") or "你",
         "role": current.get("user_role", {}).get("identity") or "玩家",
@@ -2519,8 +2620,11 @@ async def time_travel_talk(req: TimeTravelTalkRequest, x_client_id: Optional[str
     return {"success": True, "messages": messages, "ended": ended, "ending": ending, "round": round_no}
 
 @app.post("/time_travel/talk_stream")
-async def time_travel_talk_stream(req: TimeTravelTalkRequest, x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
-    result = await time_travel_talk(req, x_client_id)
+async def time_travel_talk_stream(req: TimeTravelTalkRequest,
+                                  x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID"),
+                                  authorization: Optional[str] = Header(None),
+                                  x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN")):
+    result = await time_travel_talk(req, x_client_id, authorization, x_auth_token)
 
     async def event_stream():
         for item in result.get("messages", []):
@@ -2543,9 +2647,84 @@ async def time_travel_talk_stream(req: TimeTravelTalkRequest, x_client_id: Optio
             "round": result.get("round", 0),
             "messages": result.get("messages", []),
         }
+        # 透传 locked/hint/session_id，让前端能在流式拍板被门控时弹出解锁引导。
+        if "locked" in result:
+            done["locked"] = result.get("locked")
+        if "hint" in result:
+            done["hint"] = result.get("hint")
+        if "session_id" in result:
+            done["session_id"] = result.get("session_id")
         yield f"data: {json.dumps(done, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+SHARE_DIR = Path("static/images/share").resolve()
+SHARE_DIR_MAX_FILES = 500
+
+
+def _prune_share_dir(max_files: int = SHARE_DIR_MAX_FILES) -> None:
+    """Best-effort retention: keep newest N share PNGs, delete the rest.
+
+    Wrapped in try/except so cleanup never blocks the response.
+    """
+    try:
+        pngs = list(SHARE_DIR.glob("*.png"))
+        if len(pngs) <= max_files:
+            return
+        pngs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for stale in pngs[max_files:]:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+@app.post("/time_travel/share_card")
+async def time_travel_share_card(req: ShareCardRequest,
+                                 x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID"),
+                                 authorization: Optional[str] = Header(None),
+                                 x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN")):
+    # MAJOR: rate limit to prevent DoS via unbounded PNG generation.
+    player_id = x_client_id if x_client_id else "unknown_player"
+    if not check_rate_limit(player_id):
+        raise HTTPException(status_code=429, detail="生成太频繁，请稍候。")
+    session = _get_travel_session(req.session_id)
+    current = session["payload"]
+    # BLOCKING: share card leaks ending copy gated behind the P2 unlock wall.
+    # Mirror the talk endpoint gating — require unlock before exposing any verdict.
+    token = _get_auth_token(authorization, x_auth_token)
+    if not _intrigue_unlocked(session, token=token, code=""):
+        return {"success": False, "locked": True,
+                "hint": "解锁并完成拍板后才能生成分享卡。"}
+    # Only an actually-resolved game (ended set after the authoritative unlock
+    # gate in time_travel_talk) may be shared. Do not trust caller-supplied keys
+    # to fabricate an ending that this session never reached.
+    if not current.get("ended"):
+        return {"success": False,
+                "hint": "本局尚未拍板，暂无结局可分享。"}
+    # Resolve branch from the session's own decided branch_key, NOT the caller's.
+    resolved_key = current.get("branch_key") or ""
+    # Honor req.branch_key only when it matches the session-resolved key; ignore otherwise.
+    if req.branch_key and req.branch_key == resolved_key:
+        resolved_key = req.branch_key
+    branch = next((b for b in current.get("branch_axes", []) if b.get("key") == resolved_key), {})
+    label = str(branch.get("label") or "我的抉择")
+    verdict = _trim_sentence_end(str(branch.get("ending") or branch.get("impact") or "").split("。")[0])
+    role = str((current.get("user_role") or {}).get("name") or "决策者")
+    title = str(current.get("title") or "入局")
+    SHARE_DIR.mkdir(parents=True, exist_ok=True)
+    fname = f"{uuid.uuid4().hex}.png"
+    out = str(SHARE_DIR / fname)
+    ok = share_card.render_share_card(out_path=out, bg_path="static/images/chibi-share-bg.png",
+            font_path="static/fonts/NotoSansCJKsc-Regular.otf",
+            role_name=role, branch_label=label, verdict=verdict or "（推演结局）", scene_title=title)
+    _prune_share_dir()
+    _safe_record_analytics("time_travel", player_id, title, "", "intrigue_share")
+    if ok:
+        return {"success": True, "url": f"/static/images/share/{fname}"}
+    return {"success": True, "url": None, "text": f"我以{role}身份：{label}。{verdict}"}
 
 @app.post("/guess_game/start")
 async def guess_game_start(req: GuessGameStartRequest):
