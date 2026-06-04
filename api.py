@@ -1037,6 +1037,10 @@ class TimeTravelTalkRequest(BaseModel):
     person: Optional[str] = ""
     force_decision: bool = False
 
+class TimeTravelUnlockRequest(BaseModel):
+    session_id: str
+    code: Optional[str] = ""
+
 def _normalize_person_name(name: str) -> str:
     return re.sub(r"[\s·・，。！？、,.!?《》〈〉“”\"'’‘]", "", name or "").lower()
 
@@ -2284,6 +2288,20 @@ async def time_travel_start(req: TimeTravelStartRequest, x_client_id: Optional[s
     }
     _safe_record_analytics("time_travel", player_id, payload.get("title", "入局"), payload.get("user_role", {}).get("name", ""), "start")
     return {"success": True, "session_id": session_id, **payload}
+
+@app.post("/time_travel/unlock")
+async def time_travel_unlock(req: TimeTravelUnlockRequest,
+                             authorization: Optional[str] = Header(None),
+                             x_auth_token: Optional[str] = Header(None, alias="X-AUTH-TOKEN"),
+                             x_client_id: Optional[str] = Header(None, alias="X-CLIENT-ID")):
+    session = _get_travel_session(req.session_id)
+    token = _get_auth_token(authorization, x_auth_token)
+    if _intrigue_unlocked(session, token=token, code=req.code or ""):
+        session["unlocked"] = True
+        _safe_record_analytics("time_travel", x_client_id or "unknown_player",
+                               session.get("payload", {}).get("title", "入局"), "", "intrigue_unlock")
+        return {"success": True}
+    return {"success": False, "hint": "请登录或输入有效内测码解锁完整结局。"}
 
 @app.get("/time_travel/scenes")
 async def time_travel_scenes():

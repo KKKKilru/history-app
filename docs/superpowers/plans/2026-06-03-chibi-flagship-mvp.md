@@ -256,7 +256,7 @@ git add api.py tests/test_unlock.py
 git commit -m "feat(intrigue): unlock helper (login / beta code / session flag)"
 ```
 
-### Task 2：`POST /time_travel/unlock` 接口
+### Task 2：`POST /time_travel/unlock` 接口 ✅
 
 **Files:** Modify `api.py`（新接口 + 请求模型）；Test `tests/test_unlock_endpoint.py`
 
