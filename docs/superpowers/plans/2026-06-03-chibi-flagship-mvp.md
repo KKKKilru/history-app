@@ -434,7 +434,7 @@ git commit -m "feat(intrigue): per-session cost tally recorded on complete"
 
 ## Phase 3：分享卡（服务端 Pillow）
 
-### Task 1：加 Pillow 依赖 + 打包 CJK 字体 + 名场面底图
+### Task 1：加 Pillow 依赖 + 打包 CJK 字体 + 名场面底图 ✅
 
 **Files:** Modify `requirements.txt`；新增 `static/fonts/`、`static/images/chibi-share-bg.png`
 
